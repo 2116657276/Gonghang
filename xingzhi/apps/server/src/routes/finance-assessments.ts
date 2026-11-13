@@ -1,15 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { PoolClient } from 'pg';
 import { ZodError } from 'zod';
 import { assessPurchaseInput } from '@xingzhi/contracts';
 import { isTrustedWriteRequest } from '../auth/guards.js';
-import { transaction } from '../db/client.js';
+import { transaction, type TransactionRunner } from '../db/client.js';
 import { AppError } from '../domain/errors.js';
 import { runIdempotent } from '../domain/idempotency.js';
 import { assessPurchasePreview } from '../domain/purchase-assessment.js';
-
-type TransactionRunner = <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
 
 function writeKey(request: FastifyRequest) {
   if (!isTrustedWriteRequest(request)) {

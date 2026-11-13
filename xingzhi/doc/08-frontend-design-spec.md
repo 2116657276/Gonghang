@@ -1,5 +1,7 @@
 # 行止微信小程序前端设计与开发规范 v1
 
+> 参考稿（v1），不是交付契约。页面、组件与交互以 `xingzhi/apps/miniapp/src/app.config.ts` 及实际源码为准；功能对照见 [01-product.md](01-product.md#7-ui-设计图功能清单与实现对照)。
+
 > 适用范围：微信小程序（正式发布目标）  
 > 技术栈：**Taro 4.x + Vue 3 + TypeScript**  
 > 开发阶段：支持 PC 端调试 / 微信开发者工具 / 真机测试  

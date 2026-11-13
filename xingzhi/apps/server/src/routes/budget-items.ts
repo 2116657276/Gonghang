@@ -10,12 +10,10 @@ import {
   type BudgetItemMutationResult,
 } from '@xingzhi/contracts';
 import { isTrustedWriteRequest } from '../auth/guards.js';
-import { transaction } from '../db/client.js';
+import { transaction, type TransactionRunner } from '../db/client.js';
 import type { BudgetItemPort } from '../domain/budget-port.js';
 import { AppError } from '../domain/errors.js';
 import { runIdempotent } from '../domain/idempotency.js';
-
-type TransactionRunner = <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
 
 const pathPeriod = z.object({ id: z.string().uuid() }).strict();
 const pathItem = z.object({ id: z.string().uuid(), itemId: z.string().uuid() }).strict();

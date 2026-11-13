@@ -11,12 +11,11 @@ import {
   type PlanningDraftView,
 } from '@xingzhi/contracts';
 import { isTrustedWriteRequest } from '../auth/guards.js';
-import { query, transaction } from '../db/client.js';
+import { query, transaction, type TransactionRunner } from '../db/client.js';
 import { AppError } from '../domain/errors.js';
 import { runIdempotent } from '../domain/idempotency.js';
 import type { PlanningDraftPort } from '../domain/planning-draft-port.js';
 
-type TransactionRunner = <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
 type QueryClient = Pick<PoolClient, 'query'>;
 
 const idPath = z.object({ id: z.string().uuid() }).strict();

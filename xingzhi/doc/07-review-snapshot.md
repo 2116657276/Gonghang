@@ -1,14 +1,16 @@
 # 行止消费者端：业务闭环审查与修复清单
 
+> 历史快照（2026-09-27），不再维护。当前状态见 [04-development.md](04-development.md)，逐轮验证见 [06-verification-log.md](06-verification-log.md)。
+
 复核日期：2026-09-27。代码基线：`huixiang` 分支的合并提交 `058f0f8`，已包含 `jianlin` 的 `e81253f`。本文更新的是原清单与合并后源码不一致的结论，保留原编号便于追踪。
 
-本文主体是 2026-09-27 的审查快照，不单独维护后续开发进度。2026-09-28 对 C11 的代码修复和定向检查已补记于第 10.3 节；执行接手时以 [`04-development.md`](xingzhi/doc/04-development.md) 和下方后续状态说明为准。
+本文主体是 2026-09-27 的审查快照，不单独维护后续开发进度。2026-09-28 对 C11 的代码修复和定向检查已补记于第 10.3 节；执行接手时以 [`04-development.md`](04-development.md) 和下方后续状态说明为准。
 
 本轮执行现有类型检查和自动化回归，并更新本文；未新增业务功能、修改前后端业务代码或重写现有演示数据。后端数据库测试使用临时隔离 schema，模型和渠道相关测试使用本地桩，不代表真实外部调用。具体结果见第 10 节；下文“代码确认”不等于已在设备上复现。
 
 ## 1. 结论与本轮边界
 
-截至本清单的 2026-09-27 审查日，消费者端主要差距是：**部分展示事实、操作状态与失败恢复仍需核对，少数生命周期尚未闭合。**当前进度以 [`04-development.md`](xingzhi/doc/04-development.md) 为准。
+截至本清单的 2026-09-27 审查日，消费者端主要差距是：**部分展示事实、操作状态与失败恢复仍需核对，少数生命周期尚未闭合。**当前进度以 [`04-development.md`](04-development.md) 为准。
 
 最应优先解决的六件事：
 
@@ -23,9 +25,9 @@
 
 ### 文档定位
 
-本文是当前代码的审查快照与建议清单，不替代项目唯一进度表。修复实施后，实际完成状态仍更新到 [04-development.md](xingzhi/doc/04-development.md)，演示记录沿用 [05-acceptance-and-demo.md](xingzhi/doc/05-acceptance-and-demo.md)，运行方法沿用 [README.md](README.md)。
+本文是当前代码的审查快照与建议清单，不替代项目唯一进度表。修复实施后，实际完成状态仍更新到 [04-development.md](04-development.md)，演示记录沿用 [05-acceptance-and-demo.md](05-acceptance-and-demo.md)，运行方法沿用 [README.md](../../README.md)。
 
-参考口径：[产品定义](xingzhi/doc/01-product.md)、[业务规则](xingzhi/doc/02-business-rules.md)、[开发接力指南](开发接力指南.md)。规则文档与代码冲突的地方，本文明确列出，不把文档中的“已完成”直接当成本次运行证据。
+参考口径：[产品定义](01-product.md)、[业务规则](02-business-rules.md)、[开发接力指南](../../开发接力指南.md)。规则文档与代码冲突的地方，本文明确列出，不把文档中的“已完成”直接当成本次运行证据。
 
 ## 2. 现有能力：保留并打通，不重做
 
@@ -46,7 +48,7 @@
 
 两个容易误判为“没实现”的地方：
 
-- `routes/budget-items.ts`、`routes/planning-drafts.ts` 虽然有 unavailable 默认实现，但 [app.ts](xingzhi/apps/server/src/app.ts) 第 86—91 行已注入正式领域实现，不能只搜到提示文字就认定接口是占位。
+- `routes/budget-items.ts`、`routes/planning-drafts.ts` 虽然有 unavailable 默认实现，但 [app.ts](../apps/server/src/app.ts) 第 86—91 行已注入正式领域实现，不能只搜到提示文字就认定接口是占位。
 - 消费者 AI 有真实运行流程、持久化记录、工具限制和结果生成，不是只有聊天框。是否可用还取决于模型配置、网络、运行状态和设备请求；本次未验证这些外部条件。
 
 ### 2.1 合并后的状态变化
@@ -61,12 +63,12 @@
 
 此外，当前源码已包含以下修复，不应再按“尚未实现”重复开发：
 
-- [意外支出调整](xingzhi/apps/server/src/domain/budget-adjustments.ts)：确认时先锁账户与周期，再锁方案；传递并核对资金版本；可调候选排除已结算及已有实际关联的项目。前端确认弹窗前即设防重状态，并固定本次方案与选项。
-- [未付款关单与预算同步](xingzhi/apps/server/src/domain/closed-order-budget.ts)：已由 Simulation Worker 和渠道 Worker 接入，确认关单后结束对应 committed 项目；已有付款事实不得当作未付款取消。
-- [退款操作复核](xingzhi/apps/server/src/domain/operation-rechecks.ts)：沿原订单及 `consumer_order_merchants` 确认商户归属，不再直接读取退款批次上不存在的商户字段。
-- [迁移 036](xingzhi/apps/server/src/db/migrations/036_revoked_period_recovery_version.sql)：允许撤回账户的历史善后更新周期版本，仍限制新增预算及非法生命周期改写。源码存在不代表每个开发者的业务库都已应用该迁移。
+- [意外支出调整](../apps/server/src/domain/budget-adjustments.ts)：确认时先锁账户与周期，再锁方案；传递并核对资金版本；可调候选排除已结算及已有实际关联的项目。前端确认弹窗前即设防重状态，并固定本次方案与选项。
+- [未付款关单与预算同步](../apps/server/src/domain/closed-order-budget.ts)：已由 Simulation Worker 和渠道 Worker 接入，确认关单后结束对应 committed 项目；已有付款事实不得当作未付款取消。
+- [退款操作复核](../apps/server/src/domain/operation-rechecks.ts)：沿原订单及 `consumer_order_merchants` 确认商户归属，不再直接读取退款批次上不存在的商户字段。
+- [迁移 036](../apps/server/src/db/migrations/036_revoked_period_recovery_version.sql)：允许撤回账户的历史善后更新周期版本，仍限制新增预算及非法生命周期改写。源码存在不代表每个开发者的业务库都已应用该迁移。
 
-对应后端定向场景见 [消费者恢复回归](xingzhi/apps/server/src/domain/consumer-recovery-regressions.test.ts) 和 [Worker 回归](xingzhi/apps/server/src/domain/worker-runtime.test.ts)。这些修复不等于 C10 的过期方案归档已完成；C11 的原订单查单入口已有后续代码修复，但设备及真实渠道仍待验收，见第 10.3 节。
+对应后端定向场景见 [消费者恢复回归](../apps/server/src/domain/consumer-recovery-regressions.test.ts) 和 [Worker 回归](../apps/server/src/domain/worker-runtime.test.ts)。这些修复不等于 C10 的过期方案归档已完成；C11 的原订单查单入口已有后续代码修复，但设备及真实渠道仍待验收，见第 10.3 节。
 
 ## 3. 问题分级说明
 
@@ -80,7 +82,7 @@
 
 ### C01 / P0：没有真实预测时，首页把示例曲线当成业务结果
 
-**证据：** [首页](xingzhi/apps/miniapp/src/pages/home/index.vue) 第 123—132、178—194、343—356 行。
+**证据：** [首页](../apps/miniapp/src/pages/home/index.vue) 第 123—132、178—194、343—356 行。
 
 - `showingDemoTrend` 在没有任何已知日余额时成立；这包含接口未返回、无有效周期、真实数据全 unknown 等情况。
 - 曲线使用当前余额或固定的 `1280000` 分，再减去硬编码金额构造六个节点。
@@ -95,7 +97,7 @@
 
 ### C02 / P1：折线图的抽样和摘要语义会改变后端含义
 
-**证据：** [首页](xingzhi/apps/miniapp/src/pages/home/index.vue) 第 133—188 行；[逐日计算](xingzhi/apps/server/src/domain/cashflow-engine.ts) 的 `calculateDailyCashflow`；[30 日范围](xingzhi/apps/server/src/domain/budget-cashflow.ts) 的 `startOn/endOn`。
+**证据：** [首页](../apps/miniapp/src/pages/home/index.vue) 第 133—188 行；[逐日计算](../apps/server/src/domain/cashflow-engine.ts) 的 `calculateDailyCashflow`；[30 日范围](../apps/server/src/domain/budget-cashflow.ts) 的 `startOn/endOn`。
 
 - 前端仅选择首日、约三分之一处、最低日、约三分之二处和末日，丢掉其余逐日变化；横坐标按节点数量等距排列，而不是日期间隔。
 - 跨月 unknown 时，后端可能返回月末前几天的连续有效数据。前端最低日为空，又固定抽取较远节点，可能只剩一个有效点，看起来仍然“没有折线”。
@@ -109,7 +111,7 @@
 
 ### C03 / P1：完整跨月 30 日预测与正常预算激活规则不一致
 
-**证据：** [预算激活](xingzhi/apps/server/src/domain/budget-periods.ts) 第 208—229 行；[跨月覆盖](xingzhi/apps/server/src/domain/budget-cashflow.ts) 的 `missingMonths` / `covering.status`；[Demo 种子](xingzhi/apps/server/src/db/consumer-finance-demo.ts) 第 201—220 行。
+**证据：** [预算激活](../apps/server/src/domain/budget-periods.ts) 第 208—229 行；[跨月覆盖](../apps/server/src/domain/budget-cashflow.ts) 的 `missingMonths` / `covering.status`；[Demo 种子](../apps/server/src/db/consumer-finance-demo.ts) 第 201—220 行。
 
 - 30 日预测要求覆盖日期对应的预算状态为 active，否则将该日期及后续结果置为未知。
 - 激活接口只允许当前上海自然月，未来月份即便已建草稿也无法提前激活。
@@ -121,7 +123,7 @@
 
 ### C04 / P1：Demo 快照超过 24 小时失效，但普通刷新不能更新事实
 
-**证据：** [资金事实](xingzhi/apps/server/src/domain/finance-facts.ts) 第 180—211 行；[账户接口](xingzhi/apps/server/src/routes/finance-accounts.ts)；[场景准备说明](README.md) 第 119 行附近。
+**证据：** [资金事实](../apps/server/src/domain/finance-facts.ts) 第 180—211 行；[账户接口](../apps/server/src/routes/finance-accounts.ts)；[场景准备说明](../../README.md) 第 119 行附近。
 
 - 资金快照超过 24 小时返回 `SNAPSHOT_STALE`，确认现金变为未知。这条保护本身合理。
 - 当前消费者账户接口提供查询、撤回和 Demo 重新启用；重新进入页面只是重新读取，并不生成新快照，重新授权也不是资金同步。
@@ -131,11 +133,11 @@
 
 **配合与验收：** 文档/场景准备与前端提示为主。旧场景应保留历史但拒绝给出新结论，新鲜隔离场景应有有效依据。本次未检查实际数据库快照时间。
 
-**合并后补充：** 仓库新增了 [九月固定 Demo 补数脚本](xingzhi/apps/server/src/db/seed-consumer-september-demo.ts)，但它只面向特定账号、账户、旧快照和 2026 年 9 月场景，首次补数还有日期窗口限制；重复执行主要核验既有结果，不是通用刷新快照工具。不要把它当日常启动步骤或用它覆盖队友的数据。本轮未执行该脚本；24 小时有效性规则及消费者刷新行为没有因此改变。
+**合并后补充：** 仓库新增了 [九月固定 Demo 补数脚本](../apps/server/src/db/seed-consumer-september-demo.ts)，但它只面向特定账号、账户、旧快照和 2026 年 9 月场景，首次补数还有日期窗口限制；重复执行主要核验既有结果，不是通用刷新快照工具。不要把它当日常启动步骤或用它覆盖队友的数据。本轮未执行该脚本；24 小时有效性规则及消费者刷新行为没有因此改变。
 
 ### C05 / P0：退出登录的失败分支没有真正闭合
 
-**证据：** [请求与退出](xingzhi/apps/miniapp/src/lib/api.ts) 第 17—88 行；[会话状态](xingzhi/apps/miniapp/src/composables/useSession.ts)；[本地清理](xingzhi/apps/miniapp/src/lib/session.ts)；[登录恢复](xingzhi/apps/miniapp/src/pages/login/index.vue) 第 26—32 行；[我的页面](xingzhi/apps/miniapp/src/pages/profile/index.vue) 第 42—50 行及模板；[服务端会话](xingzhi/apps/server/src/routes/api.ts) 第 291—339 行。
+**证据：** [请求与退出](../apps/miniapp/src/lib/api.ts) 第 17—88 行；[会话状态](../apps/miniapp/src/composables/useSession.ts)；[本地清理](../apps/miniapp/src/lib/session.ts)；[登录恢复](../apps/miniapp/src/pages/login/index.vue) 第 26—32 行；[我的页面](../apps/miniapp/src/pages/profile/index.vue) 第 42—50 行及模板；[服务端会话](../apps/server/src/routes/api.ts) 第 291—339 行。
 
 - 退出先等待 DELETE 请求，然后才在 finally 清本地状态，网络超时上限为 15 秒；不是立即完成的本地退出。
 - H5 使用 HttpOnly Cookie，本地 `clearClientSession()` 不能删除该 Cookie；需要服务端响应清理并撤销会话。
@@ -148,7 +150,7 @@
 
 ### C06 / P1：主页面加载耦合过重，401 又可能触发多次导航
 
-**证据：** [useOverview](xingzhi/apps/miniapp/src/composables/useOverview.ts) 第 22—38 行；[API 401 处理](xingzhi/apps/miniapp/src/lib/api.ts) 第 38—51 行；[首页刷新](xingzhi/apps/miniapp/src/pages/home/index.vue) 第 44—77 行；[周期列表](xingzhi/apps/server/src/routes/budget-periods.ts) 第 51—59 行。
+**证据：** [useOverview](../apps/miniapp/src/composables/useOverview.ts) 第 22—38 行；[API 401 处理](../apps/miniapp/src/lib/api.ts) 第 38—51 行；[首页刷新](../apps/miniapp/src/pages/home/index.vue) 第 44—77 行；[周期列表](../apps/server/src/routes/budget-periods.ts) 第 51—59 行。
 
 - 每个使用 overview 的页面同时等待会话、全部账户、全部预算、偏好，任一失败就不提交本轮读取结果。账目、资料和设置也依赖完整预算读取。
 - 周期列表逐个调用 `readBudgetPeriod`；账户事实又读取流水。当前请求范围确实较大，但本次没有测量延迟，不能据此宣称它就是历史白屏的唯一原因。
@@ -162,7 +164,7 @@
 
 ### C07 / P1：AI 后端存在，断网与上下文恢复仍不完整
 
-**证据：** [AI 页面](xingzhi/apps/miniapp/src/pages/ai/index.vue) 第 50—117 行；[AI 历史](xingzhi/apps/miniapp/src/subpackage/common/ai-history.vue)；[运行接口](xingzhi/apps/server/src/routes/agent.ts) 第 55—91 行；[消费者运行](xingzhi/apps/server/src/domain/consumer-agent-runtime.ts) 第 65—204 行；[项目详情](xingzhi/apps/miniapp/src/pages/item/detail.vue) 第 107 行。
+**证据：** [AI 页面](../apps/miniapp/src/pages/ai/index.vue) 第 50—117 行；[AI 历史](../apps/miniapp/src/subpackage/common/ai-history.vue)；[运行接口](../apps/server/src/routes/agent.ts) 第 55—91 行；[消费者运行](../apps/server/src/domain/consumer-agent-runtime.ts) 第 65—204 行；[项目详情](../apps/miniapp/src/pages/item/detail.vue) 第 107 行。
 
 - 轮询一次失败后设置 `sending=false`，但没有继续恢复该 runId；服务端运行可能仍在进行。再次发送会被服务端 `AGENT_RUN_ACTIVE` 拒绝，看起来像“AI 发送不了”。
 - AI Tab 只在组件卸载时清轮询，没有像处理进度页那样按隐藏/显示暂停并恢复；真机进入后台、切 Tab 的行为需要核对。
@@ -177,7 +179,7 @@
 
 ### C08 / P1：AI 草稿逐项转入后缺少对应关系，容易重复创建计划
 
-**证据：** [草稿详情](xingzhi/apps/miniapp/src/pages/draft/detail.vue) 第 60—63、108—125 行及转入按钮；[项目编辑](xingzhi/apps/miniapp/src/pages/item/edit.vue) 第 41—47、60—70、101—108 行；[预算项目创建](xingzhi/apps/server/src/domain/budget-periods.ts) 的 `applyBudgetItemChange`。
+**证据：** [草稿详情](../apps/miniapp/src/pages/draft/detail.vue) 第 60—63、108—125 行及转入按钮；[项目编辑](../apps/miniapp/src/pages/item/edit.vue) 第 41—47、60—70、101—108 行；[预算项目创建](../apps/server/src/domain/budget-periods.ts) 的 `applyBudgetItemChange`。
 
 - `draftId/index` 只用于读取并预填表单，保存请求仍是 `itemId:null` 的普通新增项目，没有带来源项对应关系。
 - 保存返回草稿后，原来的“由我确认后加入正式计划”仍可再次点击。
@@ -190,7 +192,7 @@
 
 ### C09 / P1（部分修复）：剩余金额分析已打通，其他操作入口仍需统一
 
-**证据：** [项目详情](xingzhi/apps/miniapp/src/pages/item/detail.vue) 的 `canFindOffers` 和修改按钮条件；[周期详情](xingzhi/apps/miniapp/src/pages/period/detail.vue) 的候选按钮；[影响页](xingzhi/apps/miniapp/src/pages/impact/detail.vue) 的 `impactError`；[资金预览](xingzhi/apps/server/src/domain/budget-cashflow.ts) 的 `previewBudgetItemImpact`；[流水关联规则](xingzhi/apps/server/src/domain/budget-ledger-links.ts)。
+**证据：** [项目详情](../apps/miniapp/src/pages/item/detail.vue) 的 `canFindOffers` 和修改按钮条件；[周期详情](../apps/miniapp/src/pages/period/detail.vue) 的候选按钮；[影响页](../apps/miniapp/src/pages/impact/detail.vue) 的 `impactError`；[资金预览](../apps/server/src/domain/budget-cashflow.ts) 的 `previewBudgetItemImpact`；[流水关联规则](../apps/server/src/domain/budget-ledger-links.ts)。
 
 - 已修复：后端只读比较允许已部分或全部覆盖的 planned 项目，返回 `estimatedMinor/coveredMinor/remainingMinor`；排除的是剩余计划支出，已入账现金不恢复、不重复扣除。
 - 已修复：影响页显示原金额、已覆盖及剩余金额；单项查询失败或版本不一致只显示局部警告，保留已读取的周期依据。
@@ -204,7 +206,7 @@
 
 ### C10 / P1：过期、放弃的评估可能永久阻断归档
 
-**证据：** [意外支出页](xingzhi/apps/miniapp/src/pages/emergency/index.vue) 的 `assess/resetProposal`；[调整领域](xingzhi/apps/server/src/domain/budget-adjustments.ts) 的 `assessBudgetAdjustment/confirmBudgetAdjustment`；[归档检查](xingzhi/apps/server/src/routes/budget-periods.ts) 第 119—155 行；[既有调整状态](xingzhi/apps/server/src/db/migrations/020_consumer_transaction_shape.sql) 第 34—58 行。
+**证据：** [意外支出页](../apps/miniapp/src/pages/emergency/index.vue) 的 `assess/resetProposal`；[调整领域](../apps/server/src/domain/budget-adjustments.ts) 的 `assessBudgetAdjustment/confirmBudgetAdjustment`；[归档检查](../apps/server/src/routes/budget-periods.ts) 第 119—155 行；[既有调整状态](../apps/server/src/db/migrations/020_consumer_transaction_shape.sql) 第 34—58 行。
 
 - 每次意外支出评估持久化一个 proposed 方案，15 分钟过期；“修改金额或日期并重新评估”只清理前端 proposal，不结束旧记录。
 - 确认接口拒绝已过期方案，但未将其收敛为 expired；当前相关查询也未见统一的过期收敛。
@@ -217,11 +219,11 @@
 
 ### C11 / P1（审查时发现，代码已修复）：unknown 支付恢复入口
 
-2026-09-27 审查时，订单详情不能直接对原 Sandbox 订单查单；后端已有接口，无需新增支付功能。2026-09-28 已补上原订单查单、失败重试和防重复请求。定向检查及尚待完成的微信工具、真机和 Sandbox 验收见[当前进度](xingzhi/doc/04-development.md)和[验收记录](xingzhi/doc/05-acceptance-and-demo.md)。
+2026-09-27 审查时，订单详情不能直接对原 Sandbox 订单查单；后端已有接口，无需新增支付功能。2026-09-28 已补上原订单查单、失败重试和防重复请求。定向检查及尚待完成的微信工具、真机和 Sandbox 验收见[当前进度](04-development.md)和[验收记录](05-acceptance-and-demo.md)。
 
 ### C12 / 原 P1（已修复）：候选报价响应乱序与确认防重
 
-**证据：** [候选列表](xingzhi/apps/miniapp/src/pages/offers/index.vue) 的 `choose/canCreate/createIntent`；[页面回归](xingzhi/apps/miniapp/tests/page-regressions.cjs) 前四项。
+**证据：** [候选列表](../apps/miniapp/src/pages/offers/index.vue) 的 `choose/canCreate/createIntent`；[页面回归](../apps/miniapp/tests/page-regressions.cjs) 前四项。
 
 - 每次选择递增 `selectionSequence`，清空旧报价与评估，用局部变量完成请求；旧响应、旧错误均不能覆盖新选择，卸载时也使旧序号失效。
 - `checking` 期间不能建立意图；`canCreate` 校验商品、报价、项目、周期和评估允许状态，提交期间 `saving` 防止重复建立。
@@ -233,7 +235,7 @@
 
 ### C13 / P1：后端给了恢复信息，前端只保留一句错误文字
 
-**证据：** [错误转换](xingzhi/apps/miniapp/src/lib/errors.ts) 第 1—9、40—55 行；[归档阻塞详情](xingzhi/apps/server/src/routes/budget-periods.ts) 第 147—150 行；[编辑预览](xingzhi/apps/miniapp/src/pages/item/edit.vue) 第 81—108 行；[流水关联](xingzhi/apps/miniapp/src/pages/ledger/index.vue) 的 `confirmLink`。
+**证据：** [错误转换](../apps/miniapp/src/lib/errors.ts) 第 1—9、40—55 行；[归档阻塞详情](../apps/server/src/routes/budget-periods.ts) 第 147—150 行；[编辑预览](../apps/miniapp/src/pages/item/edit.vue) 第 81—108 行；[流水关联](../apps/miniapp/src/pages/ledger/index.vue) 的 `confirmLink`。
 
 - 服务端部分错误返回 details，例如最新版本或归档阻塞类别；ApiError 未保留 details，页面无法使用这些已有信息。
 - 编辑页和关联弹层失败后往往只显示“刷新后重试”，仍保留旧版本；原地再点可能再次报相同冲突。
@@ -245,7 +247,7 @@
 
 ### C14 / P2：事件时间线只读前 100 条，且部分结果页返回后不刷新
 
-**证据：** [事件接口](xingzhi/apps/server/src/routes/budget-adjustments.ts) 第 88—106 行；[API 事件读取](xingzhi/apps/miniapp/src/lib/api.ts) 的 `periodEvents`；[项目详情](xingzhi/apps/miniapp/src/pages/item/detail.vue) 的 `relatedEvents`；[复盘](xingzhi/apps/miniapp/src/pages/review/index.vue)；[调整结果](xingzhi/apps/miniapp/src/pages/adjustment/detail.vue) 第 20—23 行。
+**证据：** [事件接口](../apps/server/src/routes/budget-adjustments.ts) 第 88—106 行；[API 事件读取](../apps/miniapp/src/lib/api.ts) 的 `periodEvents`；[项目详情](../apps/miniapp/src/pages/item/detail.vue) 的 `relatedEvents`；[复盘](../apps/miniapp/src/pages/review/index.vue)；[调整结果](../apps/miniapp/src/pages/adjustment/detail.vue) 第 20—23 行。
 
 - 后端事件按 id 升序返回前 100 条并给出 nextCursor；前端 periodEvents 不接游标，项目详情/复盘只读取一页。一个反复演示的周期事件超过 100 条时，新操作可能不出现在时间线。
 - 项目详情把这前 100 条反转也不能得到第 101 条之后的新事件。
@@ -259,7 +261,7 @@
 
 ### U01 / P2：全局样式互相影响的风险仍然存在
 
-**代码依据：** [PageShell](xingzhi/apps/miniapp/src/components/PageShell.vue) 第 102—123 行；多个详情页仍使用非 scoped 的 `.title`、`.field`、`.row-between`、`.full`、`.note` 等通用选择器。
+**代码依据：** [PageShell](../apps/miniapp/src/components/PageShell.vue) 第 102—123 行；多个详情页仍使用非 scoped 的 `.title`、`.field`、`.row-between`、`.full`、`.note` 等通用选择器。
 
 页面样式及其媒体查询可能影响其他页面；PageShell 又用较高选择器优先级统一覆盖标题、正文和输入框。这会让单页调整效果与加载顺序、公共覆盖规则不一致。**选择器重叠已确认，具体哪些设备出现错位尚未验证，不能直接认定它就是历史白屏原因。**
 
@@ -267,7 +269,7 @@
 
 ### U02 / P2：底部面板的高度分配和提交反馈不够稳妥
 
-**代码依据：** [BottomSheet](xingzhi/apps/miniapp/src/components/BottomSheet.vue)。
+**代码依据：** [BottomSheet](../apps/miniapp/src/components/BottomSheet.vue)。
 
 外层 max-height 为 72vh，正文单独 43vh；扩展模式为 88vh/62vh，再加标题、说明、按钮与安全区，外层还有 overflow:hidden。小屏媒体查询又将按钮纵向排列，短屏、大字号或长说明时存在操作区被裁掉的风险。该风险需要设备验证。
 
@@ -277,7 +279,7 @@
 
 ### U03 / P2（部分修复）：上海默认日期已统一，到期提示仍不完整
 
-**代码依据：** [格式化函数](xingzhi/apps/miniapp/src/lib/format.ts)、[意外支出默认日期](xingzhi/apps/miniapp/src/pages/emergency/index.vue)、[购买意图](xingzhi/apps/miniapp/src/pages/purchase/detail.vue)、[付款交接](xingzhi/apps/miniapp/src/pages/payment/handoff.vue)。
+**代码依据：** [格式化函数](../apps/miniapp/src/lib/format.ts)、[意外支出默认日期](../apps/miniapp/src/pages/emergency/index.vue)、[购买意图](../apps/miniapp/src/pages/purchase/detail.vue)、[付款交接](../apps/miniapp/src/pages/payment/handoff.vue)。
 
 - 已修复：意外支出默认日期改为 `dateKey(new Date().toISOString())`，使用上海日期；评估前拒绝过去及周期外日期。页面回归覆盖凌晨、月初、跨年和周期外日期。
 - 报价/交接有效期使用只显示月日的 shortDate，用户看不到当天几点到期；跨年历史也容易含糊。
@@ -289,11 +291,11 @@
 
 静态查看到的保护包括：
 
-- 服务端按消费者角色、本人 owner_id 和对象关系读取/操作，不依赖前端隐藏按钮授权；Bearer 与 Cookie 写请求来源校验分开处理，见 [guards.ts](xingzhi/apps/server/src/auth/guards.ts)、[session.ts](xingzhi/apps/server/src/auth/session.ts)。
+- 服务端按消费者角色、本人 owner_id 和对象关系读取/操作，不依赖前端隐藏按钮授权；Bearer 与 Cookie 写请求来源校验分开处理，见 [guards.ts](../apps/server/src/auth/guards.ts)、[session.ts](../apps/server/src/auth/session.ts)。
 - 会话令牌随机生成、服务端存摘要，H5 Cookie 使用 HttpOnly；登录有失败次数限制。退出失败问题不代表这些保护可以删除。
-- 写入使用本人、路由和幂等键保存结果，并核对参数；资金/计划/报价版本变化拒绝旧确认，见 [idempotency.ts](xingzhi/apps/server/src/domain/idempotency.ts)。
+- 写入使用本人、路由和幂等键保存结果，并核对参数；资金/计划/报价版本变化拒绝旧确认，见 [idempotency.ts](../apps/server/src/domain/idempotency.ts)。
 - 普通流水关联受账户、月份、posted、非订单、覆盖上限等限制；展示分类不能改变退款身份。
-- 付款、渠道退款、银行已入账分层；[verified-money-event.ts](xingzhi/apps/server/src/domain/verified-money-event.ts) 对金额、方向、来源、环境和流水关联有检查，不能将沙箱渠道成功写成银行到账。
+- 付款、渠道退款、银行已入账分层；[verified-money-event.ts](../apps/server/src/domain/verified-money-event.ts) 对金额、方向、来源、环境和流水关联有检查，不能将沙箱渠道成功写成银行到账。
 - AI 有本人归属、单用户运行限制、超时、费用控制、受限工具和用户字段/建议字段分离；不能为了让提问“总能成功”而放开自动写预算或交易权限。
 
 本次隔离回归通过了现有的越权拒绝、同键防重、旧版本拒绝、撤回账户历史善后和渠道结果/到账事实分离等测试；没有发现这些测试范围内的新回归失败。这不等于已排除所有漏洞或真实渠道已验收。后续修复仍必须保留：越权读写被拒绝、同键重试不重复写、旧版本不通过、账户撤回后不允许新操作、未到账退款不加现金。
@@ -328,7 +330,7 @@
 
 ## 8. 历史建议实施顺序与前后端分工
 
-以下为 2026-09-27 审查建议，不是当前排期；实施前先核对 [`04-development.md`](xingzhi/doc/04-development.md)。
+以下为 2026-09-27 审查建议，不是当前排期；实施前先核对 [`04-development.md`](04-development.md)。
 
 | 批次 | 处理范围 | 后端是否需要改 | 阶段完成条件 |
 | --- | --- | --- | --- |
@@ -348,7 +350,7 @@
 1. 按 README 准备独立 Demo 场景，记录场景键、消费者、账户、周期与实际日期；不得记录密码或密钥。不要重复 Seed 正在使用的库来覆盖历史。
 2. 确认数据库迁移与当前代码匹配，API 健康检查通过。健康检查只证明 API/数据库基本可达，不证明 Worker、AI 或手机可达。
 3. 用已有“演示环境”页核对 Worker 心跳、AI 配置、支付模式、数据源时间；不把 ready 当外部调用成功。
-4. 小程序 API 地址来自编译时 `TARO_APP_API_BASE`，见 [runtime-config.ts](xingzhi/apps/miniapp/src/lib/runtime-config.ts)。启动脚本的 `-Mobile` 会在启动时选择地址，并非手机运行时持续自动探测热点。热点网段或电脑 IP 变化后，要核对新地址并重新生成对应产物，不能期待旧包自动更新。
+4. 小程序 API 地址来自编译时 `TARO_APP_API_BASE`，见 [runtime-config.ts](../apps/miniapp/src/lib/runtime-config.ts)。启动脚本的 `-Mobile` 会在启动时选择地址，并非手机运行时持续自动探测热点。热点网段或电脑 IP 变化后，要核对新地址并重新生成对应产物，不能期待旧包自动更新。
 5. H5 同源请求与小程序 Bearer 请求不是两套业务系统，但网络路径不同；电脑 localhost 可达不代表手机可达。真机调试限制与正式预览/发布的 HTTPS/合法域名要求分别按现有运行文档处理，不通过关闭后端来源校验解决。
 6. 完成所有代码批次后再集中构建；本次没有重新构建合并后产物。主包体积、图片资源、原生输入框和 Tab 返回行为须看实际产物和设备。
 7. 当前仓库不再跟踪小程序本机 `project.config.json`；按 README 建立本地配置并核对 AppID、编译目录，不能假定拉取代码后已具备队友机器上的微信配置。
@@ -379,7 +381,7 @@
 
 **环境过程：** 最初后端测试连接 `localhost:5432` 被拒绝（`ECONNREFUSED`）；沙箱外重试也相同，当时测试汇总为 19 通过、71 失败，其中数据库用例在初始化阶段被阻断，不能据此认定 71 个业务缺陷。随后只读检查确认本机 `xingzhi-postgres` 容器已运行，再执行完整后端入口得到 92/92。初始化失败会导致部分文件只计一个失败项，因此前后总数不同，不是删除或跳过了失败用例。
 
-**数据边界：** 测试通过 [隔离数据库助手](xingzhi/apps/server/src/db/isolated-test-database.ts) 或测试文件自己的随机 schema 准备/清理数据，迁移包含 036；未对现有业务 schema 执行迁移或 Seed，未刷新现有 Demo 余额、账号密码与账目。测试代码清理的是自己的临时 schema，不是用户演示数据。
+**数据边界：** 测试通过 [隔离数据库助手](../apps/server/src/db/isolated-test-database.ts) 或测试文件自己的随机 schema 准备/清理数据，迁移包含 036；未对现有业务 schema 执行迁移或 Seed，未刷新现有 Demo 余额、账号密码与账目。测试代码清理的是自己的临时 schema，不是用户演示数据。
 
 ### 10.2 本轮修改与尚未验证
 
@@ -389,8 +391,8 @@
 - 本次未调用真实模型、银行或支付宝 Sandbox；相关测试使用本地桩，不可表述为外部服务已接入验证。
 - 文档随当前 `huixiang` 分支提交；实际提交与远程同步状态以 Git 记录为准，不在本文预写“推送成功”。
 
-当日建议顺序仅作历史记录；当前下一步以 [`04-development.md`](xingzhi/doc/04-development.md) 为准。
+当日建议顺序仅作历史记录；当前下一步以 [`04-development.md`](04-development.md) 为准。
 
 ### 10.3 后续状态（2026-09-28）
 
-C11 已完成代码修复，详见[验收记录](xingzhi/doc/05-acceptance-and-demo.md)。实际页面、微信开发者工具、真机及 Sandbox 仍待验收；其余清单项的当前状态以[开发进度](xingzhi/doc/04-development.md)为准。
+C11 已完成代码修复，详见[验收记录](05-acceptance-and-demo.md)。实际页面、微信开发者工具、真机及 Sandbox 仍待验收；其余清单项的当前状态以[开发进度](04-development.md)为准。

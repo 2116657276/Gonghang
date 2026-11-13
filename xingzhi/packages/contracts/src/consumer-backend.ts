@@ -456,15 +456,6 @@ export const budgetPeriodReview = z.object({
   unknownIssues: z.array(z.string().trim().min(1).max(80)),
 }).strict();
 
-export const budgetLedgerLinkInput = z.object({
-  entryId: uuid,
-  itemId: uuid,
-  coveredMinor: positiveMinor,
-  expectedFinancialVersion: version,
-  expectedPeriodVersion: version,
-  confirmedByUser: z.literal(true),
-}).strict();
-
 export const budgetLedgerUnlinkInput = z.object({
   expectedPeriodVersion: version,
   confirmedByUser: z.literal(true),

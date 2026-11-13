@@ -4,12 +4,11 @@ import type { PoolClient } from 'pg';
 import { z, ZodError } from 'zod';
 import { demoAccountReauthorizationInput, financeAccountRevocationInput, ledgerCategoryChangeInput, ledgerDisplayCategories } from '@xingzhi/contracts';
 import { isTrustedWriteRequest } from '../auth/guards.js';
-import { query, transaction } from '../db/client.js';
+import { query, transaction, type TransactionRunner } from '../db/client.js';
 import { AppError } from '../domain/errors.js';
 import { loadFinanceAccountFacts, type FinanceDb } from '../domain/finance-facts.js';
 import { runIdempotent } from '../domain/idempotency.js';
 
-type TransactionRunner = <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>;
 const accountPath = z.object({ id: z.string().uuid() }).strict();
 const ledgerPath = z.object({ id: z.string().uuid() }).strict();
 const manualExpenseInput = z.object({

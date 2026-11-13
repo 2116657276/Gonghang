@@ -106,7 +106,8 @@ pnpm typecheck
 pnpm test:targeted
 
 # 小程序页面脚本回归（不含实际 UI 渲染）
-pnpm --filter @xingzhi/miniapp test:pages
+pnpm test:pages
+pnpm test:device
 
 # 消费者 H5 / 微信小程序 / 其余工作区构建
 pnpm build:miniapp:h5
@@ -135,7 +136,7 @@ Simulation 是本地业务链证据，支付宝 Sandbox 是独立渠道环境，
 
 ## 7. 当前阶段
 
-截至 2026-09-28，最新验证记录为服务端定向套件 94/94、两份小程序页面脚本合计 22/22，以及四工作区类型检查和差异格式检查通过；本次没有重跑旧的 110 项全量套件。账目页现支持单独来源的手动消费记录，但不改写银行流水、账户余额或现金流预测。微信开发者工具、真机及 Sandbox 仍待验收。验证范围见 [`04-development.md`](xingzhi/doc/04-development.md)，操作见[开发接力指南](开发接力指南.md)。
+本次仓库整理后实际执行的检查：`pnpm install --frozen-lockfile` 通过，`pnpm -r typecheck` 四个工作区全部通过，`pnpm test:pages` 12/12、`pnpm test:device` 14/14 通过，`pnpm build:miniapp:weapp` 与 `pnpm build:web` 构建通过（微信产物中 `plan-history`、`ai-history`、`profile-info` 三个分包页均已带 `navigationStyle: custom`）；`pnpm test:targeted` 因本机 PostgreSQL（127.0.0.1:5432）未运行而未执行，微信开发者工具、真机及 Sandbox 仍未验收。逐轮来源与未覆盖范围见[验证记录](xingzhi/doc/06-verification-log.md)，阶段顺序见[04-development.md](xingzhi/doc/04-development.md)。
 
 ## 8. 文档导航
 
@@ -144,8 +145,11 @@ Simulation 是本地业务链证据，支付宝 Sandbox 是独立渠道环境，
 | [`01-product.md`](xingzhi/doc/01-product.md) | 产品目标、核心体验、当前功能和明确边界 |
 | [`02-business-rules.md`](xingzhi/doc/02-business-rules.md) | 资金、流水、预算、确认、交易、退款、权限和 AI 规则 |
 | [`03-architecture.md`](xingzhi/doc/03-architecture.md) | 模块职责、数据实体、代码入口、接口导航和迁移边界 |
-| [`04-development.md`](xingzhi/doc/04-development.md) | 唯一的当前进度、验证来源、后续顺序和待确认项 |
-| [`05-acceptance-and-demo.md`](xingzhi/doc/05-acceptance-and-demo.md) | Simulation、微信、真机、Sandbox、跨角色核对和 Demo 记录 |
+| [`04-development.md`](xingzhi/doc/04-development.md) | 唯一的当前进度、阶段状态、后续顺序和待确认项 |
+| [`05-acceptance-and-demo.md`](xingzhi/doc/05-acceptance-and-demo.md) | Simulation、微信、真机、Sandbox、跨角色核对、Demo 记录模板和手工测试记录 |
+| [`06-verification-log.md`](xingzhi/doc/06-verification-log.md) | 逐轮验证与实施记录（2026-09-22 起，只追加） |
+| [`07-review-snapshot.md`](xingzhi/doc/07-review-snapshot.md) | 2026-09-27 消费者端业务闭环审查快照（历史，不再维护） |
+| [`08-frontend-design-spec.md`](xingzhi/doc/08-frontend-design-spec.md) | 小程序前端设计参考稿 v1（非交付契约） |
 | [开发接力指南](开发接力指南.md) | 同事接手的环境准备、协作边界及每轮开发后的交接摘要 |
 
 文档中的“已实现”“已有记录”“外部待验收”和“后续方向”含义不同；没有实际证据的能力必须继续保留为待验证。

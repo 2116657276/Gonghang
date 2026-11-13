@@ -28,3 +28,5 @@ export async function transaction<T>(run: (client: PoolClient) => Promise<T>): P
 export async function closePool() {
   await pool.end();
 }
+
+export type TransactionRunner = typeof transaction;
