@@ -202,7 +202,8 @@ export async function loadFinanceAccountFacts(db: FinanceDb, ownerId: string, ac
       ? 'COVERAGE_BEFORE_SNAPSHOT' : null,
     snapshot && snapshot.coveredThroughAt !== null && snapshot.coveredThroughAt > now
       ? 'COVERAGE_IN_FUTURE' : null,
-    snapshot && (snapshot.asOf > now || now.getTime() - snapshot.asOf.getTime() > 24 * 60 * 60 * 1000)
+    snapshot && (snapshot.asOf > now || (account.source !== 'demo'
+      && now.getTime() - snapshot.asOf.getTime() > 24 * 60 * 60 * 1000))
       ? 'SNAPSHOT_STALE' : null,
   ].filter((issue): issue is string => issue !== null);
   const incomplete = basisIssues.length > 0;

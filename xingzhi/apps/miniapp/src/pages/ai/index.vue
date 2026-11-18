@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Taro, { useDidShow } from '@tarojs/taro';
 import BottomSheet from '@/components/BottomSheet.vue';
 import FactRow from '@/components/FactRow.vue';
@@ -19,7 +19,41 @@ const overview = useOverview();
 const input = ref('');
 const sending = ref(false);
 const error = ref('');
+const scrollTarget = ref('');
+const bodyHeight = ref(0);
+const retryRunId = ref<string | null>(null);
+function measureBody() {
+  if (typeof Taro.createSelectorQuery !== 'function') return;
+  const query = Taro.createSelectorQuery();
+  query.select('.page-shell--fixed-viewport').boundingClientRect();
+  query.select('.nav-hero').boundingClientRect();
+  query.select('.ai-composer').boundingClientRect();
+  query.exec((results) => {
+    const [page, header, composer] = results as Array<{ height: number } | null>;
+    if (!page || !header || !composer) return;
+    const height = Math.floor(page.height - header.height - composer.height);
+    if (height > 0) {
+      bodyHeight.value = height;
+      if (messages.value.length) void revealLatest();
+    }
+  });
+}
+async function revealLatest() {
+  scrollTarget.value = '';
+  await nextTick();
+  scrollTarget.value = 'ai-latest';
+}
+async function retryReply() {
+  if (!retryRunId.value || sending.value) return;
+  sending.value = true; error.value = '';
+  await poll(retryRunId.value);
+}
 const messages = ref<Message[]>([]);
+function scheduleMeasureBody() {
+  if (typeof Taro.nextTick === 'function') Taro.nextTick(measureBody);
+  else measureBody();
+}
+watch(error, async () => { await nextTick(); scheduleMeasureBody(); });
 const drafts = ref<Record<string, PlanningDraft>>({});
 const contextOpen = ref(false);
 const basisExpanded = ref(false);
@@ -49,6 +83,8 @@ const shortcuts = ['我最近还能怎么安排？', '帮我做一个周末计�
 
 useDidShow(async () => {
   await overview.load();
+  await nextTick();
+  scheduleMeasureBody();
   if (overview.error.value) return;
   if (!contextInitialized) {
     selectedPeriodId.value = overview.currentPeriod.value?.period.periodId ?? null;
@@ -85,9 +121,15 @@ async function poll(runId: string) {
     const result = (await api.agentRun(runId)).data;
     const message = messages.value.find(item => item.id === runId);
     if (message) { message.run = result; message.text = result.output || stateText(result.state, result.errorCode); }
+    retryRunId.value = null;
     if (result.artifacts.length) await loadDraftArtifacts(result);
     if (result.state === 'RUNNING') schedule(runId); else sending.value = false;
-  } catch (reason) { sending.value = false; error.value = errorMessage(reason); }
+    await revealLatest();
+  } catch (reason) {
+    sending.value = false; retryRunId.value = runId;
+    error.value = `回复读取失败：${errorMessage(reason)}。可重新读取本次回复。`;
+    await revealLatest();
+  }
 }
 function stateText(state: string, errorCode: string | null) {
   if (state === 'RUNNING') return '我正在核对计划与资金事实…';
@@ -100,14 +142,16 @@ async function send(value?: string) {
   const text = (value ?? input.value).trim();
   if (sending.value) return;
   if (!text) { error.value = '请先输入你想问的问题。'; return; }
-  error.value = ''; sending.value = true;
+  error.value = ''; retryRunId.value = null; sending.value = true;
   try {
     // Catch message formatting too: an exception here otherwise locks the
     // composer before any request reaches the backend on restricted runtimes.
     messages.value.push({ id: `user-${Date.now()}`, role: 'user', text, at: nowLabel() });
     input.value = '';
+    await revealLatest();
     const result = (await api.startAgent(text, selectedPeriodId.value, selectedLedgerMonth.value)).data;
     messages.value.push({ id: result.runId, role: 'assistant', text: '我正在核对计划与资金事实…', at: nowLabel() });
+    await revealLatest();
     await poll(result.runId);
   } catch (reason) {
     sending.value = false;
@@ -137,9 +181,9 @@ function draftField<T>(value: T | null, suggestion: T | null | undefined) {
 </script>
 
 <template>
-  <PageShell class="ai-page" title="行止 AI" subtitle="你的规划伙伴，先解释，再进入确认" layout="main">
+  <PageShell class="ai-page" title="行止 AI" subtitle="你的规划伙伴，先解释，再进入确认" layout="main" fixed-viewport>
     <template #action><button class="ai-history-button" aria-label="查看 AI 历史" @tap="Taro.navigateTo({url:'/subpackage/common/ai-history'})"><view class="ai-history-button__clock" aria-hidden="true" /></button></template>
-    <scroll-view class="ai-body" scroll-y>
+    <scroll-view class="ai-body" :scroll-y="true" :scroll-into-view="scrollTarget" :scroll-with-animation="true" :style="bodyHeight ? `height:${bodyHeight}px;flex:none` : undefined">
     <view class="context-card" @tap="openContext">
       <view><text class="context-card__label">当前上下文</text><text class="context-card__value">{{ contextSummary }}</text></view><text class="context-card__arrow">›</text>
     </view>
@@ -168,9 +212,10 @@ function draftField<T>(value: T | null, suggestion: T | null | undefined) {
     </view>
     <view v-if="!messages.length&&!overview.loading.value" class="ai-boundary">行止可以读、算、解释和生成草稿，不会替你购买、支付或退款。</view>
     <view v-if="input.trim()" class="question-preview"><text>待发送问题</text><text>{{ input }}</text><text>检查后点击发送，才会启动本次 AI 整理。</text></view>
-    <view v-if="error" class="notice notice--error ai-error">{{ error }}</view>
+    <view id="ai-latest" style="height:1px"/>
     </scroll-view>
     <view class="ai-composer">
+      <view v-if="error" class="notice notice--error" role="alert">{{ error }}<button v-if="retryRunId" class="link-button" :disabled="sending" @tap="retryReply">重新读取回复</button></view>
       <view class="ai-composer__question"><button class="ai-composer__add" aria-label="选择计划上下文" :disabled="sending" @tap="openContext">＋</button><input class="ai-composer__input" type="text" :value="input" :disabled="sending" :maxlength="4000" confirm-type="send" :cursor-spacing="24" placeholder="问问行止……" @input="handleAiInput" @confirm="submitInput"/></view>
       <button class="ai-send-button" :disabled="sending" @tap="submitInput">{{ sending?'正在发送…':'发送给行止' }}</button>
     </view>
@@ -187,7 +232,7 @@ function draftField<T>(value: T | null, suggestion: T | null | undefined) {
 
 <style lang="scss">
 @use '../../styles/tokens' as *;
-.ai-page.page-shell{display:flex;height:100vh;min-height:0;flex-direction:column;overflow:hidden}.ai-page .page-shell__content{display:flex;min-height:0;flex:1;flex-direction:column;overflow:hidden;padding-bottom:0}.ai-page .page-safe-bottom{display:none}.ai-body{height:0;min-height:0;flex:1;overflow-y:auto}.ai-page .ai-composer{position:relative;bottom:auto;flex:none;margin-top:0;margin-bottom:0}
+.ai-body{display:block;height:0;min-height:0;flex:1}
 .ai-history-button{position:relative;display:flex;width:88px;height:88px;align-items:center;justify-content:center;padding:0;color:$brand-deep;background:rgba(255,255,255,.72);border:1px solid rgba(38,125,98,.1);border-radius:50%;font-size:32px;line-height:1}.context-card{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 26px;background:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.86);border-radius:20px;box-shadow:$shadow-card}.context-card text{display:block}.context-card__label{color:$text-secondary;font-size:24px}.context-card__value{margin-top:6px;font-size:30px;font-weight:680}.context-card__detail{margin-top:7px;color:$text-tertiary;font-size:24px}.context-card__arrow{color:$brand-primary;font-size:38px}
 .welcome{display:flex;flex-direction:column;align-items:center;margin:34px 0 20px}.welcome__bubble{margin-top:-5px;padding:17px 24px;background:#fff;border:1px solid $border;border-radius:22px;font-size:28px;box-shadow:$shadow-card}.shortcut-scroll{margin-bottom:24px;white-space:nowrap;scrollbar-width:none}.shortcut-scroll::-webkit-scrollbar{display:none}.shortcut{display:inline-flex;width:auto;align-items:center;justify-content:center;margin-right:12px;padding:17px 24px;color:$brand-deep;background:$surface-tint;border-radius:999px;font-size:26px;line-height:1.2;white-space:nowrap}
 .message-list{display:grid;gap:20px;margin:24px 0}.message{display:flex;align-items:flex-start;gap:12px}.message--user{justify-content:flex-end}.message__content{width:auto;max-width:88%}.message__bubble{min-height:54px;padding:20px 23px;background:#fff;border:1px solid $border;border-radius:8px 22px 22px 22px;box-shadow:0 8px 25px rgba(31,66,54,.05)}.message--user .message__bubble{color:$brand-deep;background:$surface-tint;border-color:#D5E5DC;border-radius:22px 8px 22px 22px}.message__bubble text{display:block;font-size:29px;line-height:1.65;white-space:pre-wrap}.message__time{display:block;margin:7px 8px 0;color:$text-tertiary;font-size:22px}.message--user .message__time{text-align:right}.result-card{margin-top:10px;padding:20px;background:#fff;border:1px solid #CFE0D7;border-radius:18px;box-shadow:$shadow-card}.result-card__title{font-size:29px;font-weight:680}.result-card__detail{display:block;margin:14px 0;color:$text-secondary;font-size:25px;line-height:1.6}
@@ -200,5 +245,6 @@ function draftField<T>(value: T | null, suggestion: T | null | undefined) {
 .message-list{gap:32px;margin:24px 0}.message{gap:16px}.message__content{max-width:86%}.message__bubble{padding:24px 28px;border-radius:12px 36px 36px 36px;box-shadow:none}.message--user .message__bubble{border-radius:36px 12px 36px 36px}.message__bubble text{font-size:$type-body;font-weight:$font-weight-regular;line-height:1.7}.message__time{font-size:$type-meta;font-weight:$font-weight-regular}.result-card{margin-top:16px;padding:28px;background:$accent-blue;border:1px solid rgba(54,95,137,.14);border-radius:32px;box-shadow:none}.result-card__title{font-size:$type-item-title;font-weight:$font-weight-semibold}.result-card__detail,.draft-summary{font-size:$type-label;font-weight:$font-weight-regular;line-height:1.55}.draft-summary text:first-child{font-size:$type-item-title;font-weight:$font-weight-semibold}
 .ai-boundary{margin:8px 0 20px;padding:20px 24px;color:$text-secondary;background:$soft-surface;border-radius:24px;font-size:28px;line-height:1.55;text-align:center}.ai-error{margin:20px 0}.ai-composer{bottom:calc(104px + env(safe-area-inset-bottom));gap:12px;margin-top:24px;padding:18px;background:$card;border-radius:$radius-card;box-shadow:0 12px 40px rgba(36,59,50,.12)}.ai-composer__question{gap:16px}.ai-composer__input{height:92px;padding:0 24px;border-radius:$radius-control;font-size:32px;line-height:92px}.ai-composer__add{flex-basis:88px;width:88px;height:88px;font-size:40px}.ai-send-button{height:92px;border-radius:$radius-control;font-size:32px;font-weight:600}
 .context-options{border-radius:32px}.context-option{min-height:104px;padding:24px}.context-option view text:first-child{font-size:32px}.context-option view text+text{font-size:28px;line-height:1.5}
+.ai-composer{position:relative;bottom:auto;flex:none;margin-top:0;margin-bottom:0}
 @media screen and (max-width:360px){.shortcut-grid{grid-template-columns:1fr}.message__content{max-width:88%}.ai-composer{padding:20px}.context-card{padding-right:22px;padding-left:22px}}
 </style>

@@ -229,19 +229,20 @@ test('待核验订单直接查单并刷新，失败可重试且不会重新交�
 });
 
 
-test('周期详情按项目终态分组，归档不冒充完成，问行止携带项目上下文', async () => {
+test('周期详情按计划日期分组，问行止携带项目上下文', async () => {
   const questions = [], navigation = [];
-  const p = page('pages/period/detail.vue', ['id', 'period', 'itemGroup', 'askAboutItem', 'openImpact'], {}, {},
+  const p = page('pages/period/detail.vue', ['id', 'period', 'today', 'itemGroup', 'askAboutItem', 'openImpact'], {}, {},
     { navigateTo: options => navigation.push(options.url) },
     { '@/lib/ai-entry': { openAiWithQuestion: value => questions.push(value) } });
   p.id.value = 'period'; p.period.value = { period: { status: 'active' }, forecast: { status: 'allowed' } };
-  const item = { itemId: 'item', title: '游泳', plannedOn: '2026-09-29', status: 'settled' };
+  p.today.value = '2026-09-30';
+  const item = { itemId: 'item', title: '游泳', plannedOn: '2026-09-29', status: 'planned' };
   assert.equal(p.itemGroup(item), 'ended');
-  item.status = 'planned'; assert.equal(p.itemGroup(item), 'active');
+  p.today.value = '2026-09-29'; assert.equal(p.itemGroup(item), 'active');
   p.period.value.forecast.status = 'unknown'; assert.equal(p.itemGroup(item), 'attention');
   p.period.value.period.status = 'draft'; assert.equal(p.itemGroup(item), 'draft');
   p.period.value.period.status = 'closed'; assert.equal(p.itemGroup(item), 'archived');
-  item.status = 'settled'; assert.equal(p.itemGroup(item), 'ended');
+  p.today.value = '2026-09-30'; assert.equal(p.itemGroup(item), 'ended');
   p.askAboutItem(item);
   assert.equal(questions.length, 1); assert.equal(questions[0].periodId, 'period');
   assert.equal(questions[0].itemId, 'item'); assert.equal(questions[0].on, '2026-09-29');
@@ -251,4 +252,64 @@ test('周期详情按项目终态分组，归档不冒充完成，问行止携�
   assert.match(source, /:group="itemGroup\(item\)"/);
   assert.match(source, /@ask="askAboutItem\(item\)"/);
   assert.match(source, /@impact="openImpact\(item.itemId\)"/);
+});
+
+test('计划首页到期自动完成，且不读取流水覆盖金额', () => {
+  const overview = { currentPeriod: vue.ref({ period: { status: 'active' }, forecast: { status: 'allowed' },
+    items: [{ itemId: 'past', status: 'planned', plannedOn: '2026-09-28', coveredMinor: 0,
+      userEstimatedAmountMinor: 5800 },
+    { itemId: 'future', status: 'planned', plannedOn: '2026-09-30', coveredMinor: 5800,
+      userEstimatedAmountMinor: 5800 }] }) };
+  const p = page('pages/plan/index.vue', ['today', 'viewItems'], {}, {}, {},
+    { '@/composables/useOverview': { useOverview: () => overview } });
+  p.today.value = '2026-09-29';
+  assert.equal(p.viewItems.value.find(value => value.item.itemId === 'past').group, 'ended');
+  assert.equal(p.viewItems.value.find(value => value.item.itemId === 'future').group, 'active');
+  p.today.value = '2026-10-01';
+  assert.ok(p.viewItems.value.every(value => value.group === 'ended'));
+});
+
+test('已承诺与已核销项目保持原状态语义，不因计划日过去误归为自动完成', () => {
+  const overview = { currentPeriod: vue.ref({ period: { status: 'active' }, forecast: { status: 'allowed' },
+    items: [
+      { itemId: 'settled-future', status: 'settled', plannedOn: '2026-10-05', userEstimatedAmountMinor: 5800 },
+      { itemId: 'settled-past', status: 'settled', plannedOn: '2026-09-25', userEstimatedAmountMinor: 5800 },
+      { itemId: 'committed-future', status: 'committed', plannedOn: '2026-10-05', userEstimatedAmountMinor: 9900 },
+      { itemId: 'committed-past', status: 'committed', plannedOn: '2026-09-25', userEstimatedAmountMinor: 9900 },
+      { itemId: 'planned-future', status: 'planned', plannedOn: '2026-10-05', userEstimatedAmountMinor: 4000 },
+    ] }) };
+  const plan = page('pages/plan/index.vue', ['today', 'viewItems'], {}, {}, {},
+    { '@/composables/useOverview': { useOverview: () => overview } });
+  plan.today.value = '2026-09-29';
+  assert.equal(plan.viewItems.value.find(v => v.item.itemId === 'settled-future').group, 'ended');
+  assert.equal(plan.viewItems.value.find(v => v.item.itemId === 'settled-past').group, 'ended');
+  assert.equal(plan.viewItems.value.find(v => v.item.itemId === 'committed-future').group, 'active');
+  assert.equal(plan.viewItems.value.find(v => v.item.itemId === 'committed-past').group, 'active');
+  const planSource = fs.readFileSync(path.join(root, 'pages/plan/index.vue'), 'utf8');
+  assert.match(planSource, /selected\.item\.status==='committed'\?'已形成承诺'/);
+  assert.match(planSource, /selected\.item\.status==='settled'\?'已完成'/);
+
+  const period = page('pages/period/detail.vue', ['period', 'today', 'itemGroup']);
+  period.period.value = { period: { status: 'active' }, forecast: { status: 'allowed' } };
+  period.today.value = '2026-09-29';
+  assert.equal(period.itemGroup({ status: 'settled', plannedOn: '2026-10-05' }), 'ended');
+  assert.equal(period.itemGroup({ status: 'committed', plannedOn: '2026-09-25' }), 'active');
+
+  const itemDetail = page('pages/item/detail.vue', ['period', 'itemId', 'today', 'completedByDate']);
+  itemDetail.today.value = '2026-09-29';
+  itemDetail.period.value = overview.currentPeriod.value;
+  itemDetail.itemId.value = 'committed-past';
+  assert.equal(itemDetail.completedByDate.value, false);
+  itemDetail.itemId.value = 'settled-future';
+  assert.equal(itemDetail.completedByDate.value, false);
+  const itemSource = fs.readFileSync(path.join(root, 'pages/item/detail.vue'), 'utf8');
+  assert.match(itemSource, /item\.status==='committed'\?'已形成承诺'/);
+  assert.match(itemSource, /item\.status==='settled'\?'已完成'/);
+
+  const home = page('pages/home/index.vue', ['today', 'planItems'], {}, {}, {}, {
+    '@/composables/useOverview': { useOverview: () => overview },
+    '@/composables/useAmountVisibility': { useAmountVisibility: () => ({ balanceVisible: vue.ref(true), toggleBalanceVisibility: () => {} }) },
+  });
+  home.today.value = '2026-09-29';
+  assert.deepEqual(home.planItems.value.map(v => v.itemId), ['committed-future', 'planned-future']);
 });

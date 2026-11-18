@@ -9,23 +9,23 @@ import StatePanel from '@/components/StatePanel.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { fundingLabel, shortDate, yuan } from '@/lib/format';
-import type { BudgetItem, BudgetLedgerLinks, BudgetPeriod, PeriodEvent, PurchaseIntent } from '@/lib/types';
+import { dateKey, fundingLabel, shortDate, yuan } from '@/lib/format';
+import type { BudgetItem, BudgetPeriod, PeriodEvent, PurchaseIntent } from '@/lib/types';
 
 const periodId = ref('');
 const itemId = ref('');
 const period = ref<BudgetPeriod | null>(null);
 const intents = ref<PurchaseIntent[]>([]);
 const events = ref<PeriodEvent[]>([]);
-const actualLinks = ref<BudgetLedgerLinks | null>(null);
+const today = ref(dateKey(new Date().toISOString()));
 const loading = ref(true);
 const error = ref('');
 
 const item = computed<BudgetItem | null>(() => period.value?.items.find(value => value.itemId === itemId.value) ?? null);
 const latestIntent = computed(() => intents.value.find(value => value.periodId === periodId.value && value.budgetItemId === itemId.value) ?? null);
-const itemActual = computed(() => actualLinks.value?.items.find(value => value.itemId === itemId.value) ?? null);
+const completedByDate = computed(() => !!item.value && item.value.status === 'planned' && item.value.plannedOn < today.value && period.value?.period.status !== 'draft');
 const canFindOffers = computed(() => period.value?.period.status === 'active' && item.value?.kind === 'planned_spend'
-  && item.value?.status === 'planned' && !itemActual.value?.coveredMinor);
+  && item.value?.status === 'planned' && item.value.plannedOn >= today.value);
 const relatedEvents = computed(() => events.value.filter(event => {
   const itemMatches = event.data.itemId === itemId.value || event.data.budgetItemId === itemId.value;
   const intentMatches = latestIntent.value && event.data.purchaseIntentId === latestIntent.value.purchaseIntentId;
@@ -39,20 +39,18 @@ const eventLabel = (type: string) => ({ budget_item_created: '创建计划项目
   budget_ledger_linked: '已入账支出关联此计划', budget_ledger_unlinked: '已解除支出关联' }[type] ?? '计划状态已更新');
 
 useLoad((options) => { periodId.value = options.periodId ?? ''; itemId.value = options.itemId ?? ''; });
-useDidShow(() => { if (periodId.value && itemId.value) void load(); });
+useDidShow(() => { today.value = dateKey(new Date().toISOString()); if (periodId.value && itemId.value) void load(); });
 
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [periodResult, intentResult, eventResult, linkResult] = await Promise.all([
+    const [periodResult, intentResult, eventResult] = await Promise.all([
       api.period(periodId.value), api.purchaseIntents(), api.periodEvents(periodId.value),
-      api.budgetLedgerLinks(periodId.value),
     ]);
     period.value = periodResult.data;
     intents.value = intentResult.data.intents;
     events.value = eventResult.data.events;
-    actualLinks.value = linkResult.data;
   } catch (reason) {
     error.value = errorMessage(reason);
   } finally {
@@ -74,12 +72,11 @@ function offers() { void Taro.navigateTo({url:`/pages/offers/index?periodId=${pe
     </StatePanel>
     <template v-else>
       <SectionCard class="summary-card">
-        <view class="summary-heading"><view class="plan-icon">{{item.priority==='required'?'必':'愿'}}</view><view><text class="eyebrow">{{item.priority==='required'?'必须保留':'可以调整'}}</text><text class="plan-title">{{item.title}}</text></view><StatusBadge :label="item.status==='committed'?'已形成承诺':item.status==='planned'?'计划中':item.status==='settled'?'已完成':'已取消'" :tone="item.status==='cancelled'||item.status==='settled'?'neutral':'success'"/></view>
+        <view class="summary-heading"><view class="plan-icon">{{item.priority==='required'?'必':'愿'}}</view><view><text class="eyebrow">{{item.priority==='required'?'必须保留':'可以调整'}}</text><text class="plan-title">{{item.title}}</text></view><StatusBadge :label="item.status==='cancelled'?'已取消':item.status==='settled'?'已完成':item.status==='committed'?'已形成承诺':period.period.status==='draft'?'草稿':completedByDate?'已完成':'计划中'" :tone="item.status==='cancelled'||item.status==='settled'||completedByDate?'neutral':'success'"/></view>
         <text class="plan-amount amount">{{yuan(item.userEstimatedAmountMinor)}}</text>
         <view class="summary-meta"><text>{{shortDate(item.plannedOn)}}</text><text>{{item.kind==='essential_expense'?'必要支出':item.kind==='expected_income'?'预计收入':'计划消费'}}</text></view>
+        <text v-if="completedByDate" class="purchase-meta">日期到期后自动完成，仅表示规划已结束，不代表实际收支。</text>
       </SectionCard>
-
-      <SectionCard v-if="itemActual?.coveredMinor" class="block"><text class="purchase-title">计划与实际</text><FactRow label="已入账支出覆盖" :value="yuan(itemActual.coveredMinor)"/><FactRow label="仍待发生" :value="yuan(itemActual.remainingMinor)"/><text class="purchase-meta">已发生金额已经在账户余额中计算，预测只保留尚未发生的部分。若关联有误，请在账目详情解除。</text></SectionCard>
 
       <SectionHeader title="当前资金影响" action="完整分析" @action="impact"/>
       <SectionCard class="impact-card" @tap="impact">
@@ -102,7 +99,7 @@ function offers() { void Taro.navigateTo({url:`/pages/offers/index?periodId=${pe
 
       <SectionHeader title="计划操作" />
       <view class="action-grid">
-        <button v-if="period.period.status!=='closed'&&item.status==='planned'&&!itemActual?.coveredMinor" class="secondary-button" @tap="edit">修改或取消</button>
+        <button v-if="period.period.status!=='closed'&&item.status==='planned'&&!completedByDate" class="secondary-button" @tap="edit">修改或取消</button>
         <button class="secondary-button" @tap="impact">重新查看影响</button>
         <button class="secondary-button action-wide" @tap="Taro.switchTab({url:'/pages/ai/index'})">让行止解释这个计划</button>
       </view>

@@ -99,7 +99,7 @@ async function load() {
         <FactRow label="保留目标" :value="yuan(period.basis.savingsTargetMinor)"/>
         <FactRow label="关键日期" :value="shortDate(period.basis.minimumCashOn)"/>
         <FactRow v-if="item" label="当前计划" :value="`${item.title} · ${yuan(item.userEstimatedAmountMinor)}`"/>
-        <template v-if="itemImpact && item?.kind!=='expected_income'"><FactRow label="原计划金额" :value="yuan(itemImpact.estimatedMinor)"/><FactRow label="已由流水覆盖" :value="yuan(itemImpact.coveredMinor)"/><FactRow label="剩余计划金额" :value="yuan(itemImpact.remainingMinor)"/></template>
+        <FactRow v-if="itemImpact && item?.kind!=='expected_income'" label="原计划金额" :value="yuan(itemImpact.estimatedMinor)"/>
         <FactRow v-if="item" label="剩余计划对最低余量的影响" :value="itemHeadroomImpact===null?'依据不足':yuan(itemHeadroomImpact)"/>
         <view v-if="minimumDay?.events.length" class="date-list"><text>最低日资金事项</text><text v-for="event in minimumDay.events" :key="`${event.kind}-${event.referenceId}`">{{eventLabel(event.kind)}} {{event.deltaMinor>0?'+':''}}{{yuan(event.deltaMinor)}}</text></view>
         <view v-if="period.forecast.affectedDates.length" class="date-list"><text>其他受影响日期</text><text>{{period.forecast.affectedDates.map(shortDate).join('、')}}</text></view>
@@ -124,7 +124,7 @@ async function load() {
         <button v-if="!item&&period.period.status!=='closed'" class="primary-button" @tap="Taro.navigateTo({url:`/pages/period/edit?id=${periodId}`})">调整保留目标</button>
         <button class="secondary-button" @tap="Taro.switchTab({url:'/pages/ai/index'})">问问行止如何调整</button>
       </view>
-      <view class="notice notice--info boundary">周期结论反映本月全部安排；单项影响只比较剩余计划金额；已入账流水及现金余额保持不变。已有流水关联的项目仍不能直接修改或取消。本页不会修改计划或执行资金动作。</view>
+      <view class="notice notice--info boundary">周期结论反映本月全部安排；单项影响只比较剩余计划金额；已入账流水及现金余额保持不变。如有历史流水关联，需先在账目详情解除关联后才能修改或取消。本页不会修改计划或执行资金动作。</view>
     </template>
   </PageShell>
 </template>

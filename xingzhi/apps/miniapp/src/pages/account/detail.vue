@@ -77,7 +77,7 @@ async function reauthorize() {
           <StatusBadge :label="account.account.status === 'linked' ? '已连接' : '已撤回'" :tone="account.account.status === 'linked' ? 'success' : 'neutral'" />
         </view>
         <text class="balance amount">{{ yuan(account.cashBasis.confirmedCashMinor) }}</text>
-        <text class="balance-note">{{ account.cashBasis.dataStatus === 'observed' ? '来自已核验资金事实' : '当前依据不足，不会按 0 元处理' }}</text>
+        <text class="balance-note">{{ account.cashBasis.dataStatus !== 'observed' ? '当前依据不足，不会按 0 元处理' : account.account.source === 'demo' ? '本地 Demo 资金依据，不代表银行实时余额' : '来自已核验资金事实' }}</text>
       </SectionCard>
 
       <SectionHeader title="资金依据" />

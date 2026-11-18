@@ -114,10 +114,72 @@ export function describeDraft(draft: PlanningDraftView, impact: string | null): 
   ].join('\n');
 }
 
-// Financial statements are rendered from tool facts, never from model prose.
-// This also covers a model that skips tools or invents a successful write.
-export function groundedAgentResponse(sections: Iterable<string>): string {
+// Fallback when no tool facts were collected. The hint separates the common
+// causes so users get an actionable next step instead of one canned sentence.
+export function groundedAgentResponse(sections: Iterable<string>, hint?: { periodBound: boolean; ledgerMonth: string | null }): string {
   const facts = [...sections];
-  return facts.length ? facts.join('\n\n')
-    : '本次未取得可展示的资金事实或已保存草稿，暂不能给出资金结论。请选择预算周期后重试，或到计划页面补充日期、金额和优先级。';
+  if (facts.length) return facts.join('\n\n');
+  if (hint && !hint.periodBound) {
+    return '本次还没有绑定预算周期，我拿不到你的资金依据。先在对话页选择预算周期（涉及账目时还要选择月份），再重新提问。';
+  }
+  return '这次没有读到可核对的资金事实。可能是所选月份资料还没补齐，或问题超出了我能读取的范围；请在计划页补齐预算与账目资料后重试。';
+}
+
+export type ReplyFacts = { amounts: Set<string>; dates: Set<string> };
+
+const amountPattern = /(?<![\d.])(?:-?\s*[¥￥]\s*-?\d[\d,]*(?:\.\d+)*\s*(?:[万亿])?|-?\d[\d,]*(?:\.\d+)*\s*(?:[万亿]\s*(?:[元块])?|[元块]))(?![\d.])/g;
+const datePattern = /(?<!\d)(?:\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}日|\d{1,2}日)(?!\d)/g;
+
+function shiftDecimal(intStr: string, decStr: string, shift: number) {
+  if (shift === 0) return { int: intStr, dec: decStr };
+  const padded = decStr.padEnd(shift, '0');
+  return { int: intStr + padded.slice(0, shift), dec: padded.slice(shift) };
+}
+
+function canonicalAmount(raw: string): string {
+  const negative = raw.includes('-');
+  const scale = raw.includes('亿') ? 8 : raw.includes('万') ? 4 : 0;
+  const body = raw.replace(/[-¥￥元块万亿\s]/gu, '');
+  const parts = body.split('.');
+  if (parts.length > 2) return `invalid:${raw}`;
+  const [rawInt = '', rawDec = ''] = parts;
+  if (!rawInt || (rawInt.includes(',') && !/^\d{1,3}(?:,\d{3})+$/.test(rawInt))) return `invalid:${raw}`;
+  const shifted = shiftDecimal(rawInt.replaceAll(',', ''), rawDec, scale);
+  if (shifted.dec.length > 2) return `invalid:${raw}`;
+  const intNorm = shifted.int.replace(/^0+(?=\d)/, '') || '0';
+  const decNorm = shifted.dec.padEnd(2, '0');
+  const sign = negative && (intNorm !== '0' || decNorm !== '00') ? '-' : '';
+  return `${sign}${intNorm}.${decNorm} 元`;
+}
+
+function canonicalDates(raw: string): string[] {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (iso) return [raw, `${iso[2]}-${iso[3]}`, `${Number(iso[3])}`];
+  const monthDay = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日$/.exec(raw);
+  if (monthDay) {
+    const md = `${monthDay[2].padStart(2, '0')}-${monthDay[3].padStart(2, '0')}`;
+    const day = `${Number(monthDay[3])}`;
+    return monthDay[1] ? [`${monthDay[1]}-${md}`, md, day] : [md, day];
+  }
+  return [`${Number(raw.replace('日', ''))}`];
+}
+
+// Every amount or date the model states must appear in the tool-fact sets
+// (numeric compare, unit- and format-insensitive).
+export function collectReplyFacts(text: string, into?: ReplyFacts): ReplyFacts {
+  const facts = into ?? { amounts: new Set<string>(), dates: new Set<string>() };
+  for (const raw of text.match(amountPattern) ?? []) facts.amounts.add(canonicalAmount(raw));
+  for (const raw of text.match(datePattern) ?? []) for (const key of canonicalDates(raw)) facts.dates.add(key);
+  return facts;
+}
+
+// Returns the model reply only when every amount and date it states is backed
+// by tool facts; qualitative replies pass, unverifiable numbers fail closed.
+export function verifyModelReply(reply: string, facts: ReplyFacts): string | null {
+  const trimmed = reply.trim();
+  if (!trimmed) return null;
+  const claimed = collectReplyFacts(trimmed);
+  for (const amount of claimed.amounts) if (!facts.amounts.has(amount)) return null;
+  for (const date of claimed.dates) if (!facts.dates.has(date)) return null;
+  return trimmed;
 }

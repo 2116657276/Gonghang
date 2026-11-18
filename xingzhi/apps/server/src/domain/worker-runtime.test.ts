@@ -848,7 +848,7 @@ test('Agent 调用中取消保留未知费用，不能回写完成或改变订�
   await ready;await cancelAgentRun(user,run.runId);controller.abort();await task;
   assert.equal((await readAgentRun(user,run.runId)).state,'CANCELLED');
   const usage=(await pool.query('SELECT state,reserved_micros FROM model_usage WHERE purpose=$1',[`agent_run:${run.runId}:1`])).rows[0];
-  assert.notEqual(usage.state,'settled');assert.equal(Number(usage.reserved_micros),2_008_192);
+  assert.notEqual(usage.state,'settled');assert.equal(Number(usage.reserved_micros),2_032_768);
   assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id=$1',[f.order])).rows[0].payment_status,'pending');
 });
 
@@ -967,7 +967,7 @@ test('Pi HTTP 429 重试逐次记账，成功结算不释放缺失 usage 的旧�
   assert.equal(result.state,'COMPLETED'); assert.equal(result.model_calls,2); assert.equal(attempts,2);
   const records=(await pool.query('SELECT state,reserved_micros,settled_micros FROM model_usage WHERE purpose LIKE $1 ORDER BY purpose',[`agent_run:${run.runId}:%`])).rows;
   assert.equal(records.length,2); assert.notEqual(records[0].state,'settled');
-  assert.equal(Number(records[0].reserved_micros),2_008_192);
+  assert.equal(Number(records[0].reserved_micros),2_032_768);
   assert.equal(records[1].state,'settled'); assert.equal(Number(records[1].settled_micros),60);
 });
 
@@ -1368,6 +1368,32 @@ test('M1 收口 3：最终文案失败后草稿产物仍可恢复，运行列表
     assert.equal(restored.state,'FAILED');assert.equal(restored.artifacts.length,1);
     const listed=await listConsumerAgentRuns(user,{periodId:null});
     assert.equal(listed.items[0]!.id,run.runId);assert.equal(listed.nextCursor,null);
+  } finally {await resetModelLedger();}
+});
+
+test('消费规划 Agent 未结算 usage 时阻断后续模型调用，不覆盖 pendingCall',async()=>{
+  const {createAssistantMessageEventStream}=await import('@earendil-works/pi-ai');
+  const {startConsumerAgentRun,executeConsumerAgentRun,readConsumerAgentRun}=await import('./consumer-agent-runtime.js');
+  const userId=randomUUID();await pool.query(`INSERT INTO users(id,email,display_name,role,password_hash)
+    VALUES($1,$2,'M1 Agent Pending','consumer','disabled')`,[userId,`${userId}@test.local`]);
+  const user={id:userId,email:'',displayName:'',role:'consumer' as const};await resetModelLedger();
+  try {
+    const run=await startConsumerAgentRun(user,randomUUID(),{message:'记录聚餐需求',periodId:null});let calls=0;
+    await executeConsumerAgentRun(run.runId,user,'记录聚餐需求',null,new AbortController().signal,(model)=>{
+      calls++;const stream=createAssistantMessageEventStream();
+      stream.push({type:'done',reason:'toolUse',message:{role:'assistant',api:model.api,
+        provider:model.provider,model:model.id,timestamp:Date.now(),stopReason:'toolUse',
+        content:[{type:'toolCall',id:'draft-zero-usage',name:'save_planning_draft',arguments:{items:[{
+          title:'朋友聚餐',plannedOn:null,userEstimatedAmountMinor:null,priority:null,
+          requirements:['与朋友吃饭'],catalogItemId:null,suggestion:null}]}}],
+        usage:{input:0,cacheRead:0,cacheWrite:0,output:0,totalTokens:0,
+          cost:{input:0,cacheRead:0,cacheWrite:0,output:0,total:0}}}});return stream;
+    });
+    const restored=await readConsumerAgentRun(user,run.runId);
+    assert.equal(restored.state,'FAILED');assert.equal(calls,1);
+    assert.equal(restored.modelCalls,1);
+    const usages=(await pool.query('SELECT state FROM model_usage WHERE purpose LIKE $1',[`consumer_agent_run:${run.runId}:%`])).rows;
+    assert.equal(usages.length,1);assert.notEqual(usages[0].state,'settled');
   } finally {await resetModelLedger();}
 });
 

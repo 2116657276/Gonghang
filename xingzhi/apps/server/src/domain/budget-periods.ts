@@ -130,7 +130,8 @@ export async function readBudgetPeriod(client: PoolClient, ownerId: string, peri
   const period = await periodById(client, ownerId, periodId);
   const facts = await loadFinanceAccountFacts(client, ownerId, period.accountId);
   const rows = await itemsForPeriod(client, ownerId, periodId);
-  const active = rows.filter((row) => row.status !== 'cancelled' && row.status !== 'settled');
+  const active = rows.filter((row) => row.status !== 'cancelled' && row.status !== 'settled'
+    && (period.status !== 'active' || row.plannedOn >= todayShanghai()));
   const total = (predicate: (row: Item) => boolean) => active.filter(predicate)
     .reduce((sum, row) => amount(sum + Math.max(0,
       amount(row.estimated) - amount(row.coveredMinor ?? 0))), 0);

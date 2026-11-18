@@ -11,18 +11,19 @@ import StatePanel from '@/components/StatePanel.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import { useOverview } from '@/composables/useOverview';
 import { openAiWithQuestion } from '@/lib/ai-entry';
-import { fundingLabel, shortDate, yuan } from '@/lib/format';
+import { dateKey, fundingLabel, shortDate, yuan } from '@/lib/format';
 import type { BudgetItem, BudgetPeriod } from '@/lib/types';
 
 type PlanGroup = 'active' | 'attention' | 'draft' | 'ended';
 type PlanViewItem = { item: BudgetItem; period: BudgetPeriod; group: PlanGroup };
 
 const overview = useOverview();
+const today = ref(dateKey(new Date().toISOString()));
 const filters = ref<PlanGroup[]>([]);
 const collapsed = ref<PlanGroup[]>([]);
 const impactOpen = ref(false);
 const selected = ref<PlanViewItem | null>(null);
-useDidShow(() => { void overview.load(); });
+useDidShow(() => { today.value = dateKey(new Date().toISOString()); void overview.load(); });
 
 const currentStatus = computed(() => overview.currentPeriod.value?.forecast.status ?? 'unknown');
 const tone = (status: string) => status === 'allowed' ? 'success' : status === 'unknown' ? 'info' : 'warning';
@@ -31,10 +32,11 @@ const viewItems = computed<PlanViewItem[]>(() => [overview.currentPeriod.value].
   .map(item => ({
     item,
     period,
-    group: item.status === 'cancelled' || item.status === 'settled'
-      ? 'ended' as const
+    group: item.status === 'cancelled' || item.status === 'settled' ? 'ended' as const
       : period.period.status === 'draft'
       ? 'draft' as const
+      : item.status === 'planned' && item.plannedOn < today.value
+        ? 'ended' as const
       : period.forecast.status === 'allowed'
         ? 'active' as const
         : 'attention' as const,
@@ -52,7 +54,7 @@ const visibleGroups = computed(() => {
     { key: 'active' as const, title: '进行中', items: grouped.value.active },
     { key: 'attention' as const, title: '需留意', items: grouped.value.attention },
     { key: 'draft' as const, title: '草稿', items: grouped.value.draft },
-    { key: 'ended' as const, title: '已结束／取消', items: grouped.value.ended },
+    { key: 'ended' as const, title: '已完成／取消', items: grouped.value.ended },
   ];
   return filters.value.length === 0 ? all.filter(group => group.items.length)
     : all.filter(group => filters.value.includes(group.key));
@@ -60,7 +62,8 @@ const visibleGroups = computed(() => {
 
 function supportingText(view: PlanViewItem) {
   if (view.group === 'draft') return '还未改变正式资金安排';
-  if (view.group === 'ended') return view.item.status === 'cancelled' ? '已取消，不再占用本月计划' : '已结束，保留历史记录';
+  if (view.group === 'ended') return view.item.status === 'cancelled' ? '已取消，不再占用本月计划'
+    : '计划日期已结束，不代表实际消费';
   if (view.group === 'attention' && view.period.forecast.shortfallMinor) return `本周期预计缺口 ${yuan(view.period.forecast.shortfallMinor)}`;
   if (view.group === 'attention') return `本周期${fundingLabel(view.period.forecast.status)}`;
   return `本周期预计最低 ${yuan(view.period.basis.minimumProjectedCashMinor)}`;
@@ -135,7 +138,7 @@ function askAboutItem(view: PlanViewItem) {
   </BottomSheet>
 
   <BottomSheet above-tab-bar :model-value="selected!==null" :title="selected?.item.title??'计划详情'" description="这是当前计划与周期资金状态的快速摘要。" primary-text="查看计划详情" @update:model-value="value=>{if(!value)selected=null}" @primary="openSelectedDetail">
-    <template v-if="selected"><FactRow label="计划金额" :value="yuan(selected.item.userEstimatedAmountMinor)" emphasis/><FactRow label="计划日期" :value="shortDate(selected.item.plannedOn)"/><FactRow label="安排属性" :value="selected.item.priority==='required'?'必须保留':'可以调整'"/><FactRow label="计划状态" :value="selected.item.status==='committed'?'已形成承诺':selected.item.status==='cancelled'?'已取消':selected.item.status==='settled'?'已完成':selected.group==='draft'?'草稿':'计划中'"/><FactRow label="周期资金结论" :value="fundingLabel(selected.period.forecast.status)"/></template>
+    <template v-if="selected"><FactRow label="计划金额" :value="yuan(selected.item.userEstimatedAmountMinor)" emphasis/><FactRow label="计划日期" :value="shortDate(selected.item.plannedOn)"/><FactRow label="安排属性" :value="selected.item.priority==='required'?'必须保留':'可以调整'"/><FactRow label="计划状态" :value="selected.item.status==='cancelled'?'已取消':selected.item.status==='settled'?'已完成':selected.item.status==='committed'?'已形成承诺':selected.group==='draft'?'草稿':selected.item.plannedOn<today?'已完成':'计划中'"/><FactRow label="周期资金结论" :value="fundingLabel(selected.period.forecast.status)"/></template>
   </BottomSheet>
 </template>
 

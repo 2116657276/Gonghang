@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateDailyCashflow } from './cashflow-engine.js';
-import { buildCashflowEvents } from './budget-cashflow.js';
+import { calculateDailyCashflow, unknownDailyCashflow } from './cashflow-engine.js';
+import { buildCashflowEvents, resolveForecastWindow } from './budget-cashflow.js';
 
 const startOn = '2026-09-15';
 const endOn = '2026-09-30';
@@ -77,6 +77,33 @@ test('A03 replaces one estimate with its order and shares one account across goa
     ] });
   assert.equal(twoGoals.status, 'blocked');
   assert.equal(twoGoals.minimumProjectedCashMinor, -10000);
+});
+
+test('past plan dates do not re-enter future cashflow as unpaid expenses or expected income', () => {
+  const built = buildCashflowEvents({
+    startOn: '2026-09-29', endOn: '2026-10-28',
+    items: [
+      { id: 'past-dinner', plannedOn: '2026-09-23', kind: 'planned_spend', status: 'planned', estimatedMinor: '8000' },
+      { id: 'past-income', plannedOn: '2026-09-25', kind: 'expected_income', status: 'planned', estimatedMinor: '50000' },
+      { id: 'today-swim', plannedOn: '2026-09-29', kind: 'planned_spend', status: 'planned', estimatedMinor: '5800' },
+      { id: 'future-income', plannedOn: '2026-10-10', kind: 'expected_income', status: 'planned', estimatedMinor: '100000' },
+    ],
+    orders: [], repayments: [],
+  });
+  assert.ok(!built.events.some((event) => event.referenceId === 'past-dinner'));
+  assert.ok(built.events.some((event) => event.referenceId === 'today-swim' && event.on === '2026-09-29'));
+  assert.equal(built.conditionalIncomeMinor, 100000);
+});
+
+test('expired non-rolling period clamps forecast window so unknownDailyCashflow never throws', () => {
+  const monthWindow = resolveForecastWindow('2026-10-15', '2026-09-01', '2026-09-30', false);
+  assert.deepEqual(monthWindow, { startOn: '2026-09-01', endOn: '2026-09-30' });
+  const forecast = unknownDailyCashflow(monthWindow.startOn, monthWindow.endOn, ['PERIOD_NOT_ACTIVE_OR_CURRENT']);
+  assert.equal(forecast.status, 'unknown');
+  assert.equal(forecast.daily[0]?.on, '2026-09-01');
+  assert.equal(forecast.daily.at(-1)?.on, '2026-09-30');
+  assert.deepEqual(resolveForecastWindow('2026-10-15', '2026-09-01', '2026-09-30', true),
+    { startOn: '2026-10-15', endOn: '2026-11-13' });
 });
 
 test('A03 does not treat an unplanned next month as zero expense', () => {

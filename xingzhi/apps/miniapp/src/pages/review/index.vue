@@ -9,12 +9,11 @@ import StatusBadge from '@/components/StatusBadge.vue';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { shortDate, yuan } from '@/lib/format';
-import type { BudgetLedgerLinks, PeriodReview } from '@/lib/types';
+import type { PeriodReview } from '@/lib/types';
 
 type PeriodEvent = { id: string; type: string; data: Record<string, unknown>; observedAt: string };
 const review = ref<PeriodReview | null>(null);
 const events = ref<PeriodEvent[]>([]);
-const actualLinks = ref<BudgetLedgerLinks | null>(null);
 const error = ref('');
 const eventLabel = (type: string) => ({ budget_period_created: '预算周期已创建', budget_period_activated: '预算周期已激活',
   budget_period_closed: '预算周期已归档', budget_item_created: '新增计划项目', budget_item_updated: '计划项目已修改',
@@ -39,11 +38,9 @@ function relatedUrl(event: PeriodEvent) {
 function openEvent(event: PeriodEvent) { const url = relatedUrl(event); if (url) void Taro.navigateTo({ url }); }
 useLoad(async options => {
   try {
-    const [reviewResult, eventResult, linkResult] = await Promise.all([
-      api.periodReview(options.periodId ?? ''), api.periodEvents(options.periodId ?? ''),
-      api.budgetLedgerLinks(options.periodId ?? '')]);
+    const [reviewResult, eventResult] = await Promise.all([
+      api.periodReview(options.periodId ?? ''), api.periodEvents(options.periodId ?? '')]);
     review.value = reviewResult.data; events.value = eventResult.data.events;
-    actualLinks.value = linkResult.data;
   } catch (reason) { error.value = errorMessage(reason); }
 });
 </script>
@@ -55,7 +52,6 @@ useLoad(async options => {
     <StatePanel v-else-if="error" title="复盘暂时不可用" :detail="error" tone="error"/>
     <template v-else-if="review">
       <SectionCard class="overview-card"><view class="row-between"><text class="title">本周期概览</text><StatusBadge :label="review.reviewStatus==='complete'?'证据完整':review.reviewStatus==='provisional'?'阶段性复盘':'依据不足'" :tone="review.reviewStatus==='complete'?'success':'info'"/></view><FactRow label="当前保留目标" :value="yuan(review.currentSavingsTargetMinor)" emphasis/><view class="review-grid"><view><text>已确认支出</text><b class="amount">{{yuan(review.confirmedPeriodOutflowMinor)}}</b></view><view><text>已确认收入</text><b class="amount amount--in">{{yuan(review.confirmedPeriodInflowMinor)}}</b></view><view><text>订单付款</text><b class="amount">{{yuan(review.confirmedOrderPaymentsMinor)}}</b></view><view><text>退款已到账</text><b class="amount amount--in">{{yuan(review.confirmedRefundReceivedMinor)}}</b></view></view><FactRow label="退款待到账（不计入现金）" :value="yuan(review.refundAwaitingArrivalMinor)"/></SectionCard>
-      <SectionCard class="block"><text class="title">计划与实际</text><FactRow label="已入账支出覆盖计划" :value="yuan(review.linkedActualExpenseMinor)"/><FactRow label="仍待发生的计划支出" :value="yuan(review.remainingPlannedExpenseMinor)"/><FactRow label="未覆盖的普通已入账支出" :value="yuan(review.unlinkedPostedExpenseMinor)"/><text class="review-hint">已入账支出计入账户事实一次；关联只减少尚未发生的计划金额。订单付款和待到账退款分别核对。</text><view v-for="link in actualLinks?.links.filter(value=>value.active)??[]" :key="link.linkId" class="actual-row"><view><text>{{link.itemTitle}} · 已覆盖 {{yuan(link.coveredMinor)}}</text><text v-if="link.entryAmountMinor>link.coveredMinor" class="review-hint">本笔还有 {{yuan(link.entryAmountMinor-link.coveredMinor)}} 未覆盖，不计作该计划完成。</text></view><button @tap="Taro.navigateTo({url:`/pages/item/detail?periodId=${review.periodId}&itemId=${link.itemId}`})">查看计划 ›</button></view><text v-if="!actualLinks?.links.some(value=>value.active)" class="review-hint">本周期暂无普通支出与计划的人工关联。</text></SectionCard>
       <SectionCard v-if="review.unknownIssues.length" class="block"><text class="title">仍需核对</text><text v-for="issue in review.unknownIssues" :key="issue" class="issue">{{issueLabel(issue)}}</text></SectionCard>
       <view class="timeline"><text class="title">周期事件</text><button v-for="event in events" :key="event.id" class="event" :disabled="!relatedUrl(event)" @tap="openEvent(event)"><view class="dot"/><view><text>{{eventLabel(event.type)}}</text><text>{{shortDate(event.observedAt)}}{{relatedUrl(event)?' · 查看详情 ›':''}}</text></view></button><StatePanel v-if="!events.length" title="暂无周期事件"/></view>
     </template>

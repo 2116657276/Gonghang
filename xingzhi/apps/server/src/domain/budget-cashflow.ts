@@ -81,7 +81,7 @@ export function buildCashflowEvents(input: {
   for (const item of input.items) {
     const amount = safeMinor(item.estimatedMinor);
     if (item.kind === 'expected_income') {
-      if (item.status === 'planned' && item.plannedOn <= input.endOn) {
+      if (item.status === 'planned' && item.plannedOn >= input.startOn && item.plannedOn <= input.endOn) {
         conditionalIncomeMinor = safeMinor(conditionalIncomeMinor + amount);
       }
       continue; // Expected income never licenses an expense.
@@ -93,9 +93,9 @@ export function buildCashflowEvents(input: {
     if (item.status === 'committed') {
       reasonCodes.push('COMMITTED_ITEM_WITHOUT_ORDER');
     }
-    if (item.plannedOn > input.endOn || remaining <= 0) continue;
+    if (item.plannedOn < input.startOn || item.plannedOn > input.endOn || remaining <= 0) continue;
     events.push({
-      on: item.plannedOn < input.startOn ? input.startOn : item.plannedOn,
+      on: item.plannedOn,
       deltaMinor: -remaining, kind: 'planned_expense', referenceId: item.id,
     });
   }
@@ -170,6 +170,16 @@ async function readCommittedOrders(client: PoolClient, ownerId: string, accountI
     ORDER BY o.created_at,o.id`, [ownerId, accountId])).rows;
 }
 
+export function resolveForecastWindow(today: string, monthStart: string, monthEnd: string, rolling30?: boolean) {
+  const startOn = today > monthStart
+    ? (today > monthEnd && !rolling30 ? monthStart : today)
+    : monthStart;
+  const endOn = rolling30
+    ? new Date(new Date(`${startOn}T00:00:00Z`).getTime() + 29 * 86400000).toISOString().slice(0, 10)
+    : monthEnd;
+  return { startOn, endOn };
+}
+
 export async function forecastBudgetCashflow(client: PoolClient, ownerId: string, periodId: string, options: {
   expectedFinancialVersion?: number; expectedPeriodVersion?: number;
   proposedItems?: PlanningDraftItem[]; rolling30?: boolean; now?: Date;
@@ -195,10 +205,7 @@ export async function forecastBudgetCashflow(client: PoolClient, ownerId: string
     throw new AppError(409, 'VERSION_CONFLICT', '资金或预算依据已经变化，请刷新后重新评估。',
       { financialVersion, periodVersion });
   }
-  const startOn = today > period.monthStart ? today : period.monthStart;
-  const endOn = options.rolling30
-    ? new Date(new Date(`${startOn}T00:00:00Z`).getTime() + 29 * 86400000).toISOString().slice(0, 10)
-    : period.monthEnd;
+  const { startOn, endOn } = resolveForecastWindow(today, period.monthStart, period.monthEnd, options.rolling30);
   const meta = { accountId: period.accountId, periodId, financialVersion, periodVersion,
     basisSnapshotId: account.cashBasis.snapshotId, asOf: account.cashBasis.asOf,
     conditionalIncomeMinor: account.displayOnly.expectedIncomeMinor,

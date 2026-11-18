@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
-import { budgetLedgerLinkInput, budgetLedgerUnlinkInput } from '@xingzhi/contracts';
+import { budgetLedgerUnlinkInput } from '@xingzhi/contracts';
 import { isTrustedWriteRequest } from '../auth/guards.js';
 import { query, transaction } from '../db/client.js';
 import { AppError } from '../domain/errors.js';
 import { runIdempotent } from '../domain/idempotency.js';
-import { linkBudgetLedgerEntry, readBudgetLedgerLinks,
+import { readBudgetLedgerLinks,
   unlinkBudgetLedgerEntry } from '../domain/budget-ledger-links.js';
 
 const periodPath = z.object({ id: z.string().uuid() }).strict();
@@ -42,12 +42,8 @@ export async function registerBudgetLedgerLinkApi(app: FastifyInstance) {
     return { data: await readBudgetLedgerLinks({ query }, request.authUser!.id, id), meta: {} };
   });
   app.post('/api/budget-periods/:id/ledger-links', async (request) => {
-    const { id } = periodPath.parse(request.params);
-    const input = budgetLedgerLinkInput.parse(request.body);
-    const key = keyForWrite(request);
-    return transaction((client) => runIdempotent(client, request.authUser!.id,
-      `POST /api/budget-periods/${id}/ledger-links`, key, input,
-      async () => ({ data: await linkBudgetLedgerEntry(client, request.authUser!.id, id, input), meta: {} })));
+    periodPath.parse(request.params);
+    throw new AppError(409, 'ITEM_NOT_ORDERABLE', '计划已与账目分开，不能再新增流水关联。');
   });
   app.post('/api/budget-periods/:id/ledger-links/:linkId/unlinks', async (request) => {
     const { id, linkId } = linkPath.parse(request.params);

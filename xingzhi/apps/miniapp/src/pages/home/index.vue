@@ -14,7 +14,7 @@ import { useAmountVisibility } from '@/composables/useAmountVisibility';
 import { openAiWithQuestion } from '@/lib/ai-entry';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { categoryLabel, clockTime, fundingLabel, shortDate, yuan } from '@/lib/format';
+import { categoryLabel, clockTime, dateKey, fundingLabel, shortDate, yuan } from '@/lib/format';
 import type { AgentRunSummary, BudgetItem, ConsumerOrder, FinanceAccountFacts, LedgerEntry, PurchaseIntent, RollingCashflow } from '@/lib/types';
 
 type SheetName = 'pending' | 'impact' | 'obligation' | 'plan' | 'ledger' | null;
@@ -74,7 +74,8 @@ async function loadOverviewAndForecast() {
     if (sequence === rollingLoadSequence) rollingError.value = errorMessage(reason);
   } finally { if (sequence === rollingLoadSequence) rollingLoading.value = false; }
 }
-useDidShow(() => { void loadOverviewAndForecast(); void loadPending(); });
+const today = ref(dateKey(new Date().toISOString()));
+useDidShow(() => { today.value = dateKey(new Date().toISOString()); void loadOverviewAndForecast(); void loadPending(); });
 
 const greeting = computed(() => `${new Date().getHours() < 12 ? '早上好' : new Date().getHours() < 18 ? '下午好' : '晚上好'}，${overview.user.value?.displayName ?? '朋友'}`);
 const recentLedger = computed(() => overview.primaryAccount.value?.ledger.slice(0, 3) ?? []);
@@ -109,7 +110,7 @@ const pendingActions = computed<PendingAction[]>(() => {
 });
 const attention = computed(() => pendingActions.value.filter(item => !item.preference
   || overview.preferences.value?.notifications[item.preference] !== false).slice(0, 3));
-const planItems = computed(() => overview.currentPeriod.value?.items.filter(item => item.status !== 'cancelled').slice(0, 2) ?? []);
+const planItems = computed(() => overview.currentPeriod.value?.items.filter(item => item.status !== 'cancelled' && item.status !== 'settled' && item.plannedOn >= today.value).slice(0, 2) ?? []);
 const forecastStatus = computed(() => overview.currentPeriod.value?.forecast.status ?? 'unknown');
 const rollingForecast = computed(() => rolling.value?.forecast ?? null);
 const rollingDaily = computed(() => rollingForecast.value?.daily ?? []);
@@ -199,7 +200,8 @@ const rollingMissingBasis = computed(() => {
   return [...new Set(reasons.map(reason => labels[reason] ?? '其他资金依据待核对'))].join('、');
 });
 const accountState = computed(() => !overview.primaryAccount.value ? '等待选择'
-  : overview.primaryAccount.value.cashBasis.dataStatus === 'observed' ? '资金已核验' : '资金待核验');
+  : overview.primaryAccount.value.cashBasis.dataStatus !== 'observed' ? '资金待核验'
+    : overview.primaryAccount.value.account.source === 'demo' ? 'Demo 资金依据' : '资金已核验');
 const forecastState = computed(() => rollingLoading.value ? '正在计算'
   : !rollingForecast.value || rollingForecast.value.status === 'unknown' ? '依据待补全'
     : rollingForecast.value.status === 'allowed' ? '缓冲充足' : '需要留意');
@@ -215,7 +217,7 @@ const factTime = computed(() => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '资金快照时间待确认';
   const formatted = `${shortDate(value)} ${clockTime(value)}`;
-  return `${account?.cashBasis.dataStatus === 'observed' ? '资金依据' : '最近快照'} ${formatted}`;
+  return `${account?.account.source === 'demo' ? 'Demo 快照' : account?.cashBasis.dataStatus === 'observed' ? '资金依据' : '最近快照'} ${formatted}`;
 });
 const cashflowSummary = computed(() => {
   const forecast = rollingForecast.value;

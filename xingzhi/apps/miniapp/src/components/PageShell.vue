@@ -10,7 +10,8 @@ const props = withDefaults(defineProps<{
   layout?: 'legacy' | 'main' | 'detail' | 'conversation';
   back?: boolean;
   backFallback?: string;
-}>(), { subtitle: '', compact: false, layout: 'legacy', back: false, backFallback: '/pages/home/index' });
+  fixedViewport?: boolean;
+}>(), { subtitle: '', compact: false, layout: 'legacy', back: false, backFallback: '/pages/home/index', fixedViewport: false });
 const systemInsetStyle = getSystemInsetStyle();
 const navigationLayout = computed(() => props.layout === 'legacy' && props.compact ? 'detail' : props.layout);
 const showBack = computed(() => props.back || (props.layout === 'legacy' && props.compact));
@@ -24,7 +25,7 @@ async function goBack() {
 }
 </script>
 <template>
-  <view class="page-shell" :style="systemInsetStyle">
+  <view class="page-shell" :class="{ 'page-shell--fixed-viewport': props.fixedViewport }" :style="systemInsetStyle">
     <view v-if="navigationLayout === 'legacy'" class="hero" :class="{ 'hero--compact': props.compact }">
       <view class="hero__wash hero__wash--one" /><view class="hero__wash hero__wash--two" />
       <view class="hero__copy"><text class="hero__title">{{ props.title }}</text><text class="hero__subtitle">{{ props.subtitle }}</text></view>
@@ -47,6 +48,10 @@ async function goBack() {
 <style lang="scss">
 @use '../styles/tokens' as *;
 .page-shell { min-height:100vh; overflow-x:hidden; overflow-y:visible; background:$background; }
+.page-shell--fixed-viewport { display:flex; height:100vh; min-height:0; flex-direction:column; overflow:hidden; }
+.taro_page .page-shell--fixed-viewport { height:100%; max-height:100%; }
+.page-shell--fixed-viewport .page-shell__content { display:flex; min-height:0; flex:1; flex-direction:column; overflow:hidden; padding-bottom:0; }
+.page-shell--fixed-viewport .page-safe-bottom { display:none; }
 .hero {
   position:relative;
   min-height:224px;

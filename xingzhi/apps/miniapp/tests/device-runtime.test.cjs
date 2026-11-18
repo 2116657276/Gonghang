@@ -9,7 +9,7 @@ const vue = require('vue');
 
 // Execute the actual page setup code without Intl, as on a restricted device
 // engine. This does not emulate WeChat's native renderer or network stack.
-function devicePage(page, overrides = {}) {
+function devicePage(page, overrides = {}, taroOverrides = {}) {
   const shown = [];
   const unmounted = [];
   const timers = new Map();
@@ -32,7 +32,7 @@ function devicePage(page, overrides = {}) {
   };
   const cache = new Map();
   const sourceRoot = path.resolve(__dirname, '../src');
-  const taro = { useDidShow: callback => shown.push(callback) };
+  const taro = { useDidShow: callback => shown.push(callback), ...taroOverrides };
   function load(filename) {
     if (cache.has(filename)) return cache.get(filename);
     let source = readFileSync(filename, 'utf8');
@@ -296,4 +296,81 @@ test('首日收入前的期初最低值不被替换成当天收入后的曲线�
   assert.equal(state.chartFacts.value[0].value, 15000);
   assert.equal(state.chartFacts.value.length, 1);
   assert.equal(state.chartPoints.value.find(point => point.minimum).value, 15000);
+});
+
+test('AI 连续回复定位到末尾，读取失败可恢复同一运行', async () => {
+  let runs = 0, fail = false;
+  const { state, api } = devicePage('ai', {
+    startAgent: async () => ({ data: { runId: `run-${++runs}` } }),
+    agentRun: async id => { if (fail) throw new Error('offline'); return { data: {
+      runId: id, state: 'COMPLETED', output: `${id} 已回复`, artifacts: [] } }; },
+  });
+  await state.send('第一个问题'); await state.send('第二个问题');
+  assert.equal(state.messages.value[3].text, 'run-2 已回复');
+  assert.equal(state.scrollTarget.value, 'ai-latest');
+  fail = true; await state.send('第三个问题');
+  assert.equal(state.retryRunId.value, 'run-3'); assert.equal(state.sending.value, false);
+  assert.match(state.error.value, /回复读取失败/);
+  fail = false; await state.retryReply();
+  assert.equal(runs, 3); assert.equal(state.messages.value[5].text, 'run-3 已回复');
+  assert.equal(state.retryRunId.value, null); assert.equal(state.error.value, '');
+  assert.equal(state.scrollTarget.value, 'ai-latest');
+  fail = true; await state.send('第四个问题');
+  assert.equal(state.retryRunId.value, 'run-4');
+  // A subsequent send failure before startAgent succeeds must clear the stale retryRunId.
+  let staleCalls = 0;
+  const { state: staleState } = devicePage('ai', {
+    startAgent: async () => { if (staleCalls++ > 0) throw new Error('network down'); return { data: { runId: 'run-first' } }; },
+    agentRun: async () => { throw new Error('poll timeout'); },
+  });
+  await staleState.send('先触发轮询失败');
+  assert.equal(staleState.retryRunId.value, 'run-first');
+  await staleState.send('再触发发起失败');
+  assert.equal(staleState.retryRunId.value, null);
+  assert.equal(staleState.error.value, '操作没有完成，请稍后重试。');
+  const source = readFileSync(path.resolve(__dirname, '../src/pages/ai/index.vue'), 'utf8');
+  assert.match(source, /:scroll-into-view="scrollTarget"/);
+  assert.match(source, /id="ai-latest"/);
+});
+
+test('AI 对话区按页面实测空间给原生滚动容器设置明确高度', () => {
+  const selectors = [];
+  const { state } = devicePage('ai', {}, { createSelectorQuery: () => ({
+    select(value) { selectors.push(value); return { boundingClientRect() {} }; },
+    exec(callback) { callback([{ height: 700 }, { height: 130 }, { height: 180 }]); },
+  }) });
+  state.measureBody();
+  assert.deepEqual(selectors, ['.page-shell--fixed-viewport', '.nav-hero', '.ai-composer']);
+  assert.equal(state.bodyHeight.value, 390);
+  const source = readFileSync(path.resolve(__dirname, '../src/pages/ai/index.vue'), 'utf8');
+  assert.match(source, /:scroll-y="true"/);
+  assert.match(source, /height:\$\{bodyHeight\}px/);
+});
+
+test('计划卡片按日期分组显示完成，不要求关联流水', () => {
+  const filename = path.resolve(__dirname, '../src/components/PlanItemCard.vue');
+  const script = compileScript(parse(readFileSync(filename, 'utf8')).descriptor, { id: 'plan-due' });
+  const source = ts.transpileModule(script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021, esModuleInterop: true },
+  }).outputText;
+  const module = { exports: {} };
+  vm.runInNewContext(source, { module, exports: module.exports, require(id) {
+    if (id === 'vue') return vue;
+    if (id.endsWith('.vue')) return {};
+    if (id === '@/lib/format') return { fundingLabel: () => '当前需要调整' };
+    throw new Error(id);
+  } });
+  const props = vue.reactive({ item: { status: 'planned', plannedOn: '2026-09-28', kind: 'planned_spend' },
+    group: 'attention', forecastStatus: 'needs_adjustment' });
+  const calls = [];
+  const state = module.exports.default.setup(props, { expose() {}, emit: name => calls.push(name) });
+  assert.equal(state.groupCopy.value.label, '当前需要调整');
+  props.group = 'ended';
+  assert.equal(state.groupCopy.value.label, '已完成');
+  state.openAction(); assert.deepEqual(calls, ['open']);
+  assert.equal(props.item.status, 'planned');
+  props.item.status = 'cancelled';
+  assert.equal(state.groupCopy.value.label, '已取消');
+  props.item.status = 'planned'; props.group = 'archived';
+  assert.equal(state.groupCopy.value.label, '已归档');
 });

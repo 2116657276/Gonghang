@@ -13,6 +13,34 @@ const { seedConsumerFinanceDemo } = await import('../db/consumer-finance-demo.js
 const { registerFinanceAccountApi } = await import('../routes/finance-accounts.js');
 const { loadFinanceAccountFacts, readExecutionCashBasis } = await import('./finance-facts.js');
 
+test('aged Demo facts remain an explicit simulation; aged bank facts remain unknown', async () => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const fixture = await seedConsumerFinanceDemo(client);
+    const first = await loadFinanceAccountFacts(client, fixture.ownerId, fixture.accountId);
+    const later = new Date(new Date(first.latestSnapshot!.asOf).getTime() + 25 * 60 * 60 * 1000);
+    const demo = await loadFinanceAccountFacts(client, fixture.ownerId, fixture.accountId, later);
+    assert.equal(demo.account.source, 'demo');
+    assert.equal(demo.cashBasis.confirmedCashMinor, 200000);
+    assert.ok(!demo.cashBasis.reasonCodes.includes('SNAPSHOT_STALE'));
+
+    const bankId = randomUUID();
+    const asOf = new Date(later.getTime() - 25 * 60 * 60 * 1000);
+    await client.query(`INSERT INTO finance_accounts
+      (id,owner_id,provider,account_type,provider_account_ref,masked_identifier,display_name,source,authorized_at)
+      VALUES($1,$2,'icbc','debit',$3,'****TEST','测试银行账户','bank_api',$4)`,
+    [bankId, fixture.ownerId, randomUUID(), asOf]);
+    await client.query(`INSERT INTO finance_account_snapshots
+      (id,account_id,available_balance_minor,as_of,covered_through_at,fact_status,source)
+      VALUES($1,$2,10000,$3,$3,'observed','bank_api')`, [randomUUID(), bankId, asOf]);
+    const bank = await loadFinanceAccountFacts(client, fixture.ownerId, bankId, later);
+    assert.equal(bank.cashBasis.confirmedCashMinor, null);
+    assert.ok(bank.cashBasis.reasonCodes.includes('SNAPSHOT_STALE'));
+    await client.query('ROLLBACK');
+  } finally { client.release(); }
+});
+
 test('A00 fixture repeats without changing historical facts; A01 restricts cash and revocation', async () => {
   const client = await pool.connect();
   const app = Fastify();

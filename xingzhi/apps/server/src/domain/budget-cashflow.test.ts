@@ -173,6 +173,16 @@ test('A03 reads one owned period, evaluates B02 drafts and never writes budget/o
     assert.equal(Number((await client.query<{ count: string }>(
       'SELECT count(*) FROM orders',
     )).rows[0]!.count), orderCount);
+
+    const afterMonthEnd = new Date(`${fixture.monthEnd}T12:00:00+08:00`);
+    afterMonthEnd.setUTCDate(afterMonthEnd.getUTCDate() + 5);
+    const expiredActive = await forecastBudgetCashflow(client, fixture.ownerId, fixture.periodId, {
+      now: afterMonthEnd,
+    });
+    assert.equal(expiredActive.forecast.status, 'unknown');
+    assert.ok(expiredActive.forecast.reasonCodes.includes('PERIOD_NOT_ACTIVE_OR_CURRENT'));
+    assert.equal(expiredActive.forecast.daily[0]?.on, fixture.monthStart);
+    assert.equal(expiredActive.forecast.daily.at(-1)?.on, fixture.monthEnd);
   } finally {
     await app.close();
     await client.query('ROLLBACK');
